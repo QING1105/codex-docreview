@@ -245,7 +245,7 @@ function renderControls(){
 }
 function render(){if(!V)return;renderDoc();renderControls();renderPopup()}
 const es=new EventSource('/api/events');
-es.addEventListener('state',e=>{const old=V;V=JSON.parse(e.data);render();if(old){const replied=V.comments.find(c=>c.replies.length>(old.comments.find(x=>x.id===c.id)?.replies.length??c.replies.length)&&c.replies.at(-1)?.author==='Codex');if(replied){toast('Codex 已回复批注');if(!popupMode)openThread(replied.id)}}});
+es.addEventListener('state',e=>{const old=V;V=JSON.parse(e.data);render();if(old){const replied=V.comments.find(c=>c.replies.length>(old.comments.find(x=>x.id===c.id)?.replies.length??c.replies.length)&&c.replies.at(-1)?.author==='Codex');if(replied){toast('Codex 已回复批注');if(!popupMode&&!$('#askBox').classList.contains('open')&&!focusedBlk())openThread(replied.id)}}});
 $('#commentBtn').onclick=openComments;$('#commentClose').onclick=closePopup;
 $('#doc').addEventListener('scroll',positionPopup);window.addEventListener('resize',positionPopup);
 new ResizeObserver(positionPopup).observe($('#commentPopup'));
@@ -379,12 +379,23 @@ $('#moreMenu').onclick=async e=>{const a=(e.target.closest('[data-a]')||{}).data
   if(a.a==='accept-all'&&confirm('接受全部修订？之后这些改动不再显示为修订。'))api('/api/accept-all',{});
   if(a.a==='reject-all'&&confirm('拒绝全部修订？所有未接受的改动都会撤回。'))api('/api/reject-all',{});
   if(a.a==='exp-rev')location.href='/api/export.docx';if(a.a==='exp-clean')location.href='/api/export-clean.docx';if(a.a==='exp-md')location.href='/api/export.md'};
-let askSel=null;
+let askSel=null,askSending=false;
 $('#askBtn').onclick=()=>{if(!V||!V.doc)return toast('先打开文档');askSel=curSel();const box=$('#askBox');box.classList.add('open');
   $('#askQ').style.display=askSel?'block':'none';$('#askQ').textContent=askSel?askSel.quote:'';$('#askHint').textContent=askSel?'针对选中的文字，会存成一条批注':'针对整篇文档';$('#askT').value='';$('#askT').focus()};
 const askClose=()=>{$('#askBox').classList.remove('open');askSel=null};
-async function askGo(){const t=$('#askT').value.trim();if(!t)return;if(askSel){const c=await api('/api/comments',{blockId:askSel.blockId,quote:askSel.quote,start:askSel.start,text:t,send:true});V=await api('/api/state');openThread(c.id)}else{const c=await api('/api/chat',{text:t});V=await api('/api/state');openThread(c.id);toast('请求已发送，Codex 会自动处理')}askClose();getSelection().removeAllRanges()}
-$('#askGo').onclick=askGo;$('#askX').onclick=askClose;$('#askT').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))askGo();if(e.key==='Escape')askClose()};
+async function askGo(){
+  const t=$('#askT').value.trim();if(!t||askSending)return;const target=askSel;
+  askSending=true;$('#askGo').disabled=$('#askX').disabled=true;$('#askHint').textContent='正在保存并加入队列…';
+  try{
+    const c=await api(target?'/api/comments':'/api/chat',target?{blockId:target.blockId,quote:target.quote,start:target.start,text:t,send:true}:{text:t});
+    // The POST is the acknowledgement. SSE updates the rest of the page independently.
+    const i=V.comments.findIndex(x=>x.id===c.id);if(i<0)V.comments.push(c);
+    askClose();$('#askT').value='';getSelection().removeAllRanges();openThread(c.id);
+    toast('批注已加入队列，Codex 会按顺序处理');
+  }catch(e){$('#askHint').textContent='提交失败，输入已保留：'+e.message}
+  finally{askSending=false;$('#askGo').disabled=$('#askX').disabled=false}
+}
+$('#askGo').onclick=askGo;$('#askX').onclick=askClose;$('#askT').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();askGo()}if(e.key==='Escape'&&!askSending)askClose()};
 $('#rev').onclick=async()=>{const el=focusedBlk();if(el){await flush(el);el.blur()}showRev=!showRev;$('#rev').classList.toggle('on',showRev);$('#rev').setAttribute('aria-pressed',String(showRev));render()};
 $('#exp').onclick=()=>{if(!V||!V.doc)return toast('先打开文档');location.href='/api/export.docx'};
 async function openFile(f){if(!f)return;if(V&&V.doc&&V.comments.length&&!confirm('打开新文档会清空当前文档的批注和修订，继续？'))return;const buf=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<buf.length;i+=32768)s+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));closePopup();formatSelection=null;lastBlock=null;replyDrafts={};lastTexts={};await api('/api/open',{name:f.name,b64:btoa(s)});toast('已打开 '+f.name)}

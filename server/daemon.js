@@ -56,11 +56,18 @@ if(S.doc?.kind==='docx' && !S.doc.stylesResolved && orig()) {
 
 // ---------- 推送 ----------
 const clients = new Set(); let saveT = null;
+const mediaByData=new Map(),mediaById=new Map();
+function imageView(img){
+ if(!img.data?.startsWith('data:'))return img;
+ let id=mediaByData.get(img.data);
+ if(!id){id=require('crypto').createHash('sha256').update(img.data).digest('hex');mediaByData.set(img.data,id);mediaById.set(id,img.data)}
+ return {...img,data:'/api/media/'+id};
+}
 function view() {
   const order = S.doc ? mergedOrder(S) : [];
   return {
     doc: S.doc, mode: S.mode, user: S.user, paused: S.paused, comments: S.comments, queue: S.queue.slice(-50), agent,
-    blocks: order.map(({ b, state }) => { const base = S.baseline.find(x => x.id === b.id); const ch = state === 'deleted' || !sameContent(base,b); return { id: b.id, formats:b.formats,images:b.images,rows:b.rows,layout:b.layout, text: b.text, type: b.type, prefix: b.prefix, checked: !!b.checked, locked: b.locked, state: state === 'deleted' ? 'deleted' : !base ? 'new' : ch ? 'changed' : 'same', segs: ch ? blockSegs(S, b, state) : null, author: b.author }; }),
+    blocks: order.map(({ b, state }) => { const base = S.baseline.find(x => x.id === b.id); const ch = state === 'deleted' || !sameContent(base,b); return { id: b.id, formats:b.formats,images:b.images?.map(imageView),rows:b.rows,layout:b.layout, text: b.text, type: b.type, prefix: b.prefix, checked: !!b.checked, locked: b.locked, state: state === 'deleted' ? 'deleted' : !base ? 'new' : ch ? 'changed' : 'same', segs: ch ? blockSegs(S, b, state) : null, author: b.author }; }),
   };
 }
 function emit(ev, data) { const s = `event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(s); }
@@ -99,6 +106,7 @@ function openDoc(name, buf) {
   if (isDocx) fs.writeFileSync(OF, buf); else fs.rmSync(OF, { force: true });
   S.seq = 0; S.blocks = raw.map(b => Object.assign({ id: nid('b') }, b)); S.baseline = S.blocks.map(b => ({ ...clone(b), text:b.originalText ?? b.text }));
   S.comments = []; S.queue = []; S.doc = { title: name.replace(/\.[^.]+$/, ''), name, kind: isDocx ? 'docx' : 'text', sourceRevisionsLoaded:true, stylesResolved:true };
+  mediaByData.clear();mediaById.clear();
   agent.log = []; changed();
 }
 const blk = id => S.blocks.find(b => b.id === id);
@@ -252,6 +260,13 @@ const server = http.createServer(async (req, res) => {
   const host = (req.headers.host || '').split(':')[0], og = req.headers.origin;
   if (!['127.0.0.1', 'localhost'].includes(host) || (og && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(og))) { res.writeHead(403); return res.end('forbidden'); }
   try {
+    if(req.method==='GET'&&u.pathname.startsWith('/api/media/')){
+      const data=mediaById.get(u.pathname.slice('/api/media/'.length));
+      if(!data){res.writeHead(404);return res.end('Image not found')}
+      const match=data.match(/^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i);
+      if(!match){res.writeHead(400);return res.end('Invalid image')}
+      res.writeHead(200,{'Content-Type':match[1],'Cache-Control':'private, max-age=31536000, immutable','X-Content-Type-Options':'nosniff'});return res.end(Buffer.from(match[2],'base64'));
+    }
     if (key === 'GET /') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'))); }
     if (key === 'GET /api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write(`event: state\ndata: ${JSON.stringify(view())}\n\n`); clients.add(res); req.on('close', () => clients.delete(res)); return; }
     if (key === 'GET /api/export.docx' || key === 'GET /api/export.md' || key === 'GET /api/export-clean.docx') {

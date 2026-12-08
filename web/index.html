@@ -169,8 +169,10 @@ function inline(b){
   }).join('')}
   return marked(b.text,0);
 }
+let renderedDocKey=null;
 function renderDoc(){
   if(!V.doc)return; if(formatting || editing || (getSelection()?.toString() && blkOf(getSelection().anchorNode))){dirtyRender=true;return} dirtyRender=false;
+  const docKey=JSON.stringify([V.doc,V.blocks,V.mode,showRev,V.comments.map(c=>[c.id,c.blockId,c.quote,c.start,c.status==='resolved'])]);if(docKey===renderedDocKey)return;renderedDocKey=docKey;
   $('#title').textContent=V.doc.title;document.title=V.doc.title+' · Doc Review';
   const sc=$('#doc').scrollTop;
   $('#page').innerHTML=V.blocks.filter(b=>showRev||b.state!=='deleted').map(b=>{
@@ -298,10 +300,14 @@ $('#page').addEventListener('pointerdown',()=>{selecting=true;$('#fab').style.di
 document.addEventListener('pointerup',()=>{selecting=false;requestAnimationFrame(updateSelection)});
 let draft=null;
 function composer(s){draft=s;active=null;popupMode='compose';popupBlock=s.blockId;popupAnchor=s.rect;returnFocus=document.activeElement;$('#commentPopup').hidden=false;$('#cq').textContent=s.quote;$('#ct').value='';renderPopup();$('#ct').focus();$('#fab').style.display='none'}
-async function submit(send){const t=$('#ct').value.trim();if(!t||!draft)return;const d=draft;
-  $('#csend').disabled=$('#csave').disabled=true;
-  try{const c=await api('/api/comments',{blockId:d.blockId,quote:d.quote,start:d.start,text:t,send});draft=null;getSelection().removeAllRanges();V=await api('/api/state');openThread(c.id);if(send)toast('批注已发送，Codex 会自动处理')}
-  finally{$('#csend').disabled=$('#csave').disabled=false}
+let commentSending=false;
+async function submit(send){const t=$('#ct').value.trim();if(!t||!draft||commentSending)return;const d=draft;
+  commentSending=true;$('#csend').disabled=$('#csave').disabled=true;
+  try{const c=await api('/api/comments',{blockId:d.blockId,quote:d.quote,start:d.start,text:t,send});
+    if(!V.comments.some(x=>x.id===c.id))V.comments.push(c);
+    draft=null;getSelection().removeAllRanges();openThread(c.id);toast(send?'批注已加入队列':'批注已保存');
+  }catch(e){toast('提交失败，输入已保留：'+e.message)}
+  finally{commentSending=false;$('#csend').disabled=$('#csave').disabled=false}
 }
 $('#fab').onmousedown=e=>{e.preventDefault();if(sel)composer(sel)};
 $('#csend').onclick=()=>submit(true);$('#csave').onclick=()=>submit(false);

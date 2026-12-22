@@ -17,5 +17,10 @@ if ($ToolArguments.Count -gt 0 -and $ToolArguments[0] -in @('--doctor','--mcp'))
  $script = if ($ToolArguments[0] -eq '--doctor') { 'doctor.js' } else { 'mcp.js' }
  $ToolArguments = @($ToolArguments | Select-Object -Skip 1)
 }
+# Windows PowerShell's native argument handling strips JSON quotes.
+if ($script -eq 'client.js' -and $ToolArguments.Count -eq 2) {
+ $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($ToolArguments[1]))
+ $ToolArguments = @($ToolArguments[0], '--json-base64', $encoded)
+}
 & $node (Join-Path $runtime "server\$script") @ToolArguments
 exit $LASTEXITCODE

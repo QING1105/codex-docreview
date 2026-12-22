@@ -40,6 +40,28 @@ class PipInstallTests(unittest.TestCase):
             result = json.loads(run('-m', 'codex_docreview', 'doctor', '--skills-root', str(skills), '--skip-port'))
             self.assertTrue(result['ok'])
             self.assertFalse((root / 'data/state.json').exists())
+            # Exercise Windows PowerShell's native argument boundary with a real HTML file.
+            host = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+            local = dict(env, DOCREVIEW_LEGACY='1', DOCREVIEW_AUTODISPATCH='0', CODEX_THREAD_ID='install-test')
+            daemon = subprocess.Popen([runtime / 'bin/node.exe', runtime / 'server/daemon.js'],
+                                      env=local, stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
+            try:
+                self.assertIn(b'Doc Review:', daemon.stdout.readline())
+                def review(name, **args):
+                    subprocess.run([host, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                                    runtime.parent / 'run.ps1', name, json.dumps(args, ensure_ascii=False)],
+                                   env=local, capture_output=True, check=True, timeout=20)
+                src, out = root / '打开 sample.htm', root / '修改 clean.html'
+                src.write_text('<p>Original</p>', encoding='utf-8')
+                review('doc_review_start')
+                review('doc_open', path=str(src))
+                review('doc_edit_block', block_id='b1', text='修改 "HTML" & more')
+                review('doc_export', path=str(out))
+                self.assertIn('修改 "HTML" &amp; more', out.read_text(encoding='utf-8'))
+            finally:
+                daemon.terminate()
+                daemon.wait(timeout=10)
+                daemon.stdout.close()
             # The skill runtime remains usable after removal of the Python dependency.
             run('-m', 'pip', 'uninstall', '-y', 'nodejs-wheel-binaries')
             entry = skills / 'doc-review/scripts/review.py'

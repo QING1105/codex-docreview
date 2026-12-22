@@ -2,7 +2,9 @@
 const { spawn } = require('child_process'), path = require('path');
 const sessionId = process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID;
 if (!sessionId) throw new Error('请从发起审阅的 Codex 聊天中运行');
-const name = process.argv[2], args = JSON.parse(process.argv[3] || '{}');
+const name = process.argv[2];
+const json = process.argv[3] === '--json-base64' ? Buffer.from(process.argv[4], 'base64').toString('utf8') : process.argv[3];
+const args = JSON.parse(json || '{}');
 const child = spawn(process.execPath, [path.join(__dirname, 'mcp.js')], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
 const timer = setTimeout(() => { child.kill(); process.exitCode = 1; }, 35000);
 require('readline').createInterface({ input: child.stdout }).on('line', line => {

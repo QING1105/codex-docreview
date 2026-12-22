@@ -73,6 +73,10 @@ mark:focus-visible{outline:2px solid var(--acc)}
 @media(max-width:800px){#page{padding:30px 32px 30px 46px}#doc{padding:12px 12px 130px}.row .tag{left:-40px;width:32px}.comment-pin{right:-28px}}
 @media(max-width:520px){header{flex-wrap:wrap;gap:4px;padding:8px}header h1{max-width:45vw}#page{padding:24px 28px 24px 34px}.row .tag{left:-32px;width:25px}#doc{padding:8px 4px 120px}}
 #formatbar .color-tool{display:inline-flex;align-items:stretch;flex-shrink:0;border:1px solid var(--line);border-radius:6px;overflow:hidden}#formatbar .color-tool button{border:0;border-radius:0}#formatbar .color-swatch{display:inline-block;width:18px;height:18px;border:1px solid #0003;border-radius:2px}#formatbar .color-picker{position:relative;display:flex;justify-content:center;width:22px;border-left:1px solid var(--line);cursor:pointer}#formatbar .color-picker:hover{background:#f3f2ee}#formatbar .color-picker input[type=color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}#formatbar .color-picker:focus-within{outline:2px solid var(--blue);outline-offset:-2px}
+#htmlFrame{display:block;border:0;flex:1 1 auto;width:100%;height:100%;min-height:0;background:white}
+#doc[hidden],#layoutMode[hidden],body.interactive :is(#formatbar,#tb,#rev,#modeBtn){display:none!important}
+#layoutMode{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px;cursor:pointer}
+header h1{min-width:0}
 </style></head><body>
 <svg style="display:none"><symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></symbol>
 <symbol id="i-sug" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 16h2.5L16 10.5 13.5 8 8 13.5V16z"/></symbol>
@@ -86,9 +90,10 @@ mark:focus-visible{outline:2px solid var(--acc)}
 <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
 <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></symbol></svg>
 
-<header><label class="btn ghost" title="打开 .docx / .html / .htm / .md / .txt"><svg><use href="#i-file"/></svg>打开<input id="file" type="file" accept=".docx,.html,.htm,.md,.markdown,.txt" hidden></label>
+<header><label class="btn ghost" title="打开 .docx / .html / .htm / .md / .txt"><svg><use href="#i-file"/></svg>打开<input id="file" type="file" multiple accept=".docx,.html,.htm,.md,.markdown,.txt,.css,.svg,image/*" hidden></label>
 <h1 id="title">Doc Review</h1><span class="sp"></span>
-<button id="commentBtn" class="ghost" title="查看全部批注"><svg><use href="#i-cm"/></svg>批注 <span id="commentCount"></span></button>
+<select id="layoutMode" aria-label="HTML 显示方式" hidden><option value="review">原网页</option><option value="interactive">网页交互</option><option value="document">文档视图</option></select>
+<button id="commentBtn"  class="ghost" title="查看全部批注"><svg><use href="#i-cm"/></svg>批注 <span id="commentCount"></span></button>
 <button id="rev" class="ghost on" aria-pressed="true" title="显示修订痕迹，逐条接受或拒绝"><svg><use href="#i-rev"/></svg>显示修订</button>
 <div class="dd"><button id="modeBtn"><svg><use id="modeIc" href="#i-sug"/></svg><span id="modeTxt">建议</span><svg style="width:12px"><use href="#i-dn"/></svg></button>
  <div class="menu" id="modeMenu">
@@ -98,7 +103,7 @@ mark:focus-visible{outline:2px solid var(--acc)}
   <div class="mnote">Codex 的改动始终记为修订，等你接受或拒绝。</div></div></div>
 <button class="pri" id="exp">导出 Word</button></header>
 
-<main><div id="docwrap"><div id="doc"><div id="page"><div id="empty">打开一份 .docx / .html / .htm / .md / .txt，或把文件拖进来。<br>选中文字就能批注；批注会排队交给 Codex。<br><label class="btn">选择文件<input id="file2" type="file" accept=".docx,.html,.htm,.md,.markdown,.txt" hidden></label></div></div></div>
+<main><div id="docwrap"><div id="doc"><div id="page"><div id="empty">打开一份 .docx / .html / .htm / .md / .txt，或把文件拖进来。<br>选中文字就能批注；批注会排队交给 Codex。<br><label class="btn">选择文件<input id="file2" type="file" multiple accept=".docx,.html,.htm,.md,.markdown,.txt,.css,.svg,image/*" hidden></label></div></div></div>
  <div id="askBox"><div class="q" id="askQ" style="display:none"></div><textarea id="askT" rows="2" placeholder="让 Codex 做什么…  Ctrl+Enter 发送，Esc 取消"></textarea><div class="crow"><span class="hint" id="askHint"></span><span class="sp"></span><button class="sm" id="askX">取消</button><button class="pri sm" id="askGo">发给 Codex</button></div></div>
  <div id="formatbar" role="toolbar" aria-label="文字格式工具">
  <select id="selectionFont" aria-label="选中文字字体"><option value="">字体</option><option>Arial</option><option>Times New Roman</option><option>Calibri</option><option>华文中宋</option><option>宋体</option><option>微软雅黑</option></select>
@@ -136,6 +141,7 @@ mark:focus-visible{outline:2px solid var(--acc)}
 <dialog id="tableDialog"><form method="dialog"><h3>插入表格</h3><p><label>行数 <input id="tableRows" type="number" min="1" max="30" value="2"></label></p><p><label>列数 <input id="tableCols" type="number" min="1" max="12" value="2"></label></p><div class="crow"><button value="cancel">取消</button><button type="button" class="pri" id="insertTable">插入</button></div></form></dialog>
 <dialog id="fontDialog"><form method="dialog"><h3>全文字体</h3><p><label>英文字体 <input id="latinFont" list="latinFonts" required></label><datalist id="latinFonts"><option>Arial</option><option>Times New Roman</option><option>Calibri</option></datalist></p><p><label>中文字体 <input id="eastFont" list="eastFonts" required></label><datalist id="eastFonts"><option>华文中宋</option><option>宋体</option><option>微软雅黑</option></datalist></p><div class="crow"><button value="cancel">取消</button><button type="button" class="pri" id="saveFonts">应用</button></div></form></dialog>
 <button id="fab">＋ 批注</button><div id="toast"></div>
+<script src="/layout.js"></script>
 <script>
 const $=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let selecting=false;
@@ -170,8 +176,11 @@ function inline(b){
   return marked(b.text,0);
 }
 let renderedDocKey=null;
+$('#layoutMode').onchange=e=>chooseLayout(e.target.value);
 function renderDoc(){
-  if(!V.doc)return; if(formatting || editing || (getSelection()?.toString() && blkOf(getSelection().anchorNode))){dirtyRender=true;return} dirtyRender=false;
+  layoutControls();
+  if(V.doc?.kind==='html'&&htmlMode!=='document'){renderLayout();return}
+  if(!V.doc)return; if(formatting || editing || (reviewSelection()?.toString() && blkOf(reviewSelection().anchorNode))){dirtyRender=true;return} dirtyRender=false;
   const docKey=JSON.stringify([V.doc,V.blocks,V.mode,showRev,V.comments.map(c=>[c.id,c.blockId,c.quote,c.start,c.status==='resolved'])]);if(docKey===renderedDocKey)return;renderedDocKey=docKey;
   $('#title').textContent=V.doc.title;document.title=V.doc.title+' · Doc Review';
   const sc=$('#doc').scrollTop;
@@ -187,8 +196,8 @@ function renderDoc(){
 let popupMode=null, popupAnchor=null, popupBlock=null, returnFocus=null, threadIds=[], replyDrafts={};
 function positionPopup(){
   const box=$('#commentPopup');if(box.hidden)return;
-  const anchor=popupBlock&&document.querySelector(`.row[data-id="${popupBlock}"]`);
-  const r=anchor?anchor.getBoundingClientRect():popupAnchor;
+  const anchor=popupBlock&&(isLayout()?blockElement(popupBlock):document.querySelector(`.row[data-id="${popupBlock}"]`));
+  const r=anchor?frameRect(anchor.getBoundingClientRect()):popupAnchor;
   const w=box.offsetWidth,h=box.offsetHeight;
   const left=Math.max(12,Math.min(innerWidth-w-12,r?r.left:innerWidth/2-w/2));
   let top=r?r.bottom+10:innerHeight/2-h/2;
@@ -266,16 +275,18 @@ $('#replySend').onclick=sendReply;$('#replyText').onkeydown=e=>{if(e.key==='Ente
 
 // ---------- 直接编辑 ----------
 const blkOf=n=>{while(n&&!(n.nodeType===1&&n.classList&&n.classList.contains('blk')))n=n.parentNode;return n};
-const selectionText=r=>{const f=r.cloneContents();f.querySelectorAll('del').forEach(n=>n.remove());return f.textContent};
-const textOf=el=>{const f=el.cloneNode(true);f.querySelectorAll('del').forEach(n=>n.remove());f.querySelectorAll('br').forEach(n=>n.replaceWith('\n'));return f.textContent.replace(/\n$/,'')};
-function caretOff(el){const s=getSelection();if(!s.rangeCount)return 0;const r=s.getRangeAt(0),p=document.createRange();p.selectNodeContents(el);p.setEnd(r.startContainer,r.startOffset);return selectionText(p).length}
-function caretTo(el,off){el.focus();const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n,left=off;while((n=w.nextNode())){if(n.parentElement.closest('del'))continue;if(left<=n.length){const r=document.createRange();r.setStart(n,left);r.collapse(true);const s=getSelection();s.removeAllRanges();s.addRange(r);return}left-=n.length}const r=document.createRange();r.selectNodeContents(el);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r)}
+const selectionText=r=>{const f=r.cloneContents();if(!isLayout())f.querySelectorAll('del').forEach(n=>n.remove());else f.querySelectorAll('br').forEach(n=>n.replaceWith('\n'));return f.textContent};
+const textOf=el=>{const f=el.cloneNode(true);if(!isLayout())f.querySelectorAll('del').forEach(n=>n.remove());f.querySelectorAll('br').forEach(n=>n.replaceWith('\n'));return f.textContent.replace(/\n$/,'')};
+function caretOff(el){const s=reviewSelection();if(!s.rangeCount)return 0;const r=s.getRangeAt(0),p=(frameDoc()||document).createRange();p.selectNodeContents(el);p.setEnd(r.startContainer,r.startOffset);return selectionText(p).length}
+function caretTo(el,off){el.focus();const w=el.ownerDocument.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n,left=off;while((n=w.nextNode())){if(n.parentElement.closest('del'))continue;if(left<=n.length){const r=(frameDoc()||document).createRange();r.setStart(n,left);r.collapse(true);const s=reviewSelection();s.removeAllRanges();s.addRange(r);return}left-=n.length}const r=(frameDoc()||document).createRange();r.selectNodeContents(el);r.collapse(false);const s=reviewSelection();s.removeAllRanges();s.addRange(r)}
 async function flush(el){if(!el||!editing||editing.id!==el.dataset.id||editing.row!==el.dataset.row||editing.col!==el.dataset.col)return;const session=editing,t=textOf(el);if(t===session.start)return;
   try{if(el.dataset.row!==undefined){session.start=t;await api('/api/table/cell',{id:el.dataset.id,row:+el.dataset.row,col:+el.dataset.col,text:t})}else if(!t.trim()){if(V.blocks.some(b=>b.id===el.dataset.id&&b.state!=='deleted'))await api('/api/block/delete',{id:el.dataset.id})}else if(t!==session.start){session.start=t;await api('/api/block/edit',{id:el.dataset.id,text:t})}}catch{if(editing===session)editing=null;render()}}
-$('#page').addEventListener('focusin',e=>{const el=blkOf(e.target);if(!el||el.contentEditable!=='true')return;editing={id:el.dataset.id,row:el.dataset.row,col:el.dataset.col,start:textOf(el)};lastBlock=el.dataset.id});
 let pendingEdit=Promise.resolve();
-$('#page').addEventListener('focusout',async e=>{const el=blkOf(e.target);if(!el||!editing)return;const session=editing;pendingEdit=flush(el);await pendingEdit;if(editing===session)editing=null;if(dirtyRender&&!editing)render()});
-$('#page').addEventListener('keydown',async e=>{const el=blkOf(e.target);if(!el||el.contentEditable!=='true')return;
+function wireEditing(root){
+root.addEventListener('focusin',e=>{const el=blkOf(e.target);if(!el||el.contentEditable!=='true')return;editing={id:el.dataset.id,row:el.dataset.row,col:el.dataset.col,start:textOf(el)};lastBlock=el.dataset.id});
+
+root.addEventListener('focusout',async e=>{const el=blkOf(e.target);if(!el||!editing)return;const session=editing;pendingEdit=flush(el);await pendingEdit;if(editing===session)editing=null;if(dirtyRender&&!editing)render()});
+root.addEventListener('keydown',async e=>{const el=blkOf(e.target);if(!el||el.contentEditable!=='true')return;
   if((e.ctrlKey||e.metaKey)&&['b','i','u'].includes(e.key.toLowerCase())){e.preventDefault();document.querySelector('[data-format="'+({b:'bold',i:'italic',u:'underline'}[e.key.toLowerCase()])+'"]').click();return}
   if(e.key==='Escape'){el.blur();return}
   if(el.dataset.row!==undefined)return;
@@ -284,20 +295,22 @@ $('#page').addEventListener('keydown',async e=>{const el=blkOf(e.target);if(!el|
     if(o===0&&t.trim()){const rows=V.blocks.filter(x=>x.state!=='deleted'),i=rows.findIndex(x=>x.id===el.dataset.id);nb=await api('/api/block/insert',{afterId:i>0?rows[i-1].id:null,text:' ',type})}
     else{el.innerText=t.slice(0,o);await flush(el);nb=await api('/api/block/insert',{afterId:el.dataset.id,text:t.slice(o)||' ',type})}
     editing=null;wantFocus={id:nb.id};render();return}
-  if(e.key==='Backspace'&&!textOf(el)){e.preventDefault();const rows=[...document.querySelectorAll('.blk[contenteditable=true]')],i=rows.indexOf(el),prev=rows[i-1];
+  if(e.key==='Backspace'&&!textOf(el)){e.preventDefault();const rows=[...root.querySelectorAll('.blk[contenteditable=true]')],i=rows.indexOf(el),prev=rows[i-1];
     editing=null;await api('/api/block/delete',{id:el.dataset.id});if(prev){wantFocus={id:prev.dataset.id,atEnd:true}}render()}});
+}
+wireEditing($('#page'));
 $('#page').addEventListener('change',e=>{if(e.target.dataset.todo)api('/api/block/check',{id:e.target.dataset.todo,checked:e.target.checked})});
 $('#page').addEventListener('click',e=>{const a=e.target.dataset||{};if(a.deleteObject)return api('/api/block/delete',{id:a.deleteObject});if(a.removeImage!==undefined)return api('/api/image/delete',{id:a.block,index:+a.removeImage});if(a.acc)return api('/api/block/accept',{id:a.acc});if(a.rej)return api('/api/block/reject',{id:a.rej});
   const pin=e.target.closest('[data-comment]'),m=e.target.closest('mark');
   if(pin){const c=V.comments.find(c=>c.id===pin.dataset.comment);openThread(c.id,pin.getBoundingClientRect(),V.comments.filter(x=>x.blockId===c.blockId).map(x=>x.id))}
-  else if(m&&!getSelection().toString().trim())openThread(m.dataset.c.split(' ')[0],m.getBoundingClientRect(),m.dataset.c.split(' '));
+  else if(m&&!reviewSelection().toString().trim())openThread(m.dataset.c.split(' ')[0],m.getBoundingClientRect(),m.dataset.c.split(' '));
 });
 $('#page').addEventListener('keydown',e=>{if(e.target.matches('mark')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.stopPropagation();openThread(e.target.dataset.c.split(' ')[0],e.target.getBoundingClientRect(),e.target.dataset.c.split(' '))}},true);
 
 // ---------- 选区 → 批注 ----------
-function curSel(){const s=getSelection();if(!s.rangeCount||s.isCollapsed)return null;const r=s.getRangeAt(0),el=blkOf(r.startContainer);if(!el||!$('#page').contains(el))return null;
-  const rr=r.cloneRange();if(blkOf(r.endContainer)!==el)rr.setEnd(el,el.childNodes.length);const pre=document.createRange();pre.selectNodeContents(el);pre.setEnd(rr.startContainer,rr.startOffset);
-  const quote=selectionText(rr)||rr.toString();if(!quote.trim())return null;return{blockId:el.dataset.id,...(el.dataset.row!==undefined?{row:+el.dataset.row,col:+el.dataset.col}:{}),quote,start:selectionText(pre).length,rect:rr.getBoundingClientRect()}}
+function curSel(){const s=reviewSelection();if(!s?.rangeCount||s.isCollapsed)return null;const r=s.getRangeAt(0),el=blkOf(r.startContainer);if(!el||!(frameDoc()||$('#page')).contains(el))return null;
+  const rr=r.cloneRange();if(blkOf(r.endContainer)!==el)rr.setEnd(el,el.childNodes.length);const pre=(frameDoc()||document).createRange();pre.selectNodeContents(el);pre.setEnd(rr.startContainer,rr.startOffset);
+  const quote=selectionText(rr)||rr.toString();if(!quote.trim())return null;return{blockId:el.dataset.id,...(el.dataset.row!==undefined?{row:+el.dataset.row,col:+el.dataset.col}:{}),quote,start:selectionText(pre).length,rect:frameRect(rr.getBoundingClientRect())}}
 function updateSelection(){const f=$('#fab');sel=curSel();updateFormatButtons();if(!sel||selecting){f.style.display='none';return}
   f.style.display='block';f.style.left=Math.min(innerWidth-110,sel.rect.right+6)+'px';f.style.top=Math.max(50,sel.rect.top-36)+'px'}
 document.addEventListener('selectionchange',updateSelection);
@@ -310,7 +323,7 @@ async function submit(send){const t=$('#ct').value.trim();if(!t||!draft||comment
   commentSending=true;$('#csend').disabled=$('#csave').disabled=true;
   try{const c=await api('/api/comments',{blockId:d.blockId,row:d.row,col:d.col,quote:d.quote,start:d.start,text:t,send});
     if(!V.comments.some(x=>x.id===c.id))V.comments.push(c);
-    draft=null;getSelection().removeAllRanges();openThread(c.id);toast(send?'批注已加入队列':'批注已保存');
+    draft=null;reviewSelection().removeAllRanges();openThread(c.id);toast(send?'批注已加入队列':'批注已保存');
   }catch(e){toast('提交失败，输入已保留：'+e.message)}
   finally{commentSending=false;$('#csend').disabled=$('#csave').disabled=false}
 }
@@ -327,12 +340,12 @@ function closeMenus(except){document.querySelectorAll('.menu.open').forEach(m=>{
 function toggle(menu){const o=!menu.classList.contains('open');closeMenus();menu.classList.toggle('open',o)}
 document.addEventListener('mousedown',e=>{if(!e.target.closest('.dd'))closeMenus()});
 $('#modeBtn').onclick=()=>toggle($('#modeMenu'));
-$('#modeMenu').onclick=async e=>{const m=e.target.closest('[data-mode]');if(!m)return;closeMenus();if(editing){const el=document.activeElement;await flush(blkOf(el));el&&el.blur()}await api('/api/mode',{mode:m.dataset.mode});toast({edit:'编辑模式：改动直接生效',suggest:'建议模式：你的改动会记为修订',view:'查看模式：只读，可以批注'}[m.dataset.mode])};
+$('#modeMenu').onclick=async e=>{const m=e.target.closest('[data-mode]');if(!m)return;closeMenus();if(editing){const el=frameDoc()?.activeElement||document.activeElement;await flush(blkOf(el));el&&el.blur()}await api('/api/mode',{mode:m.dataset.mode});toast({edit:'编辑模式：改动直接生效',suggest:'建议模式：你的改动会记为修订',view:'查看模式：只读，可以批注'}[m.dataset.mode])};
 $('#tb').addEventListener('mousedown',e=>{if(!e.target.closest('textarea,input,select,label'))e.preventDefault()});// 保住光标和选区
-const focusedBlk=()=>{const el=blkOf(document.activeElement);return el&&el.contentEditable==='true'?el:null};
+const focusedBlk=()=>{const el=blkOf(frameDoc()?.activeElement||document.activeElement);return el&&el.contentEditable==='true'?el:null};
 $('#ttBtn').onclick=()=>toggle($('#ttMenu'));
 async function setType(type){const el=focusedBlk(),id=el?el.dataset.id:lastBlock;if(!id)return toast('先点进要改样式的段落');if(el)await flush(el);await api('/api/block/type',{id,type});
-  getSelection().removeAllRanges();editing=null;V=await api('/api/state');render();if(el){wantFocus={id};render()}}
+  reviewSelection().removeAllRanges();editing=null;V=await api('/api/state');render();if(el){wantFocus={id};render()}}
 $('#ttMenu').onclick=e=>{const t=e.target.closest('[data-type]');if(!t)return;closeMenus();setType(t.dataset.type)};
 $('#liBtn').onclick=()=>{const el=focusedBlk(),id=el?el.dataset.id:lastBlock,b=V.blocks.find(x=>x.id===id);if(!b)return toast('先点进一个段落');setType(b.type==='li'?'p':'li')};
 $('#addBtn').onclick=async()=>{if(!V||!V.doc)return;const el=focusedBlk();if(el){await flush(el);el.blur()}const live=V.blocks.filter(b=>b.state!=='deleted');const after=(el&&el.dataset.id)||lastBlock||(live.length?live[live.length-1].id:null);
@@ -340,7 +353,7 @@ $('#addBtn').onclick=async()=>{if(!V||!V.doc)return;const el=focusedBlk();if(el)
 $('#cmBtn').onclick=()=>{const s=curSel()||sel;if(!s)return toast('先在文档里选中要批注的文字');composer(s)};
 let formatSelection=null,formatting=false,formatWork=Promise.resolve();
 $('#formatbar').addEventListener('pointerdown',e=>{const selected=curSel();if(selected)formatSelection=selected;if(e.target.closest('button'))e.preventDefault()});
-function restoreSelection(d){const el=document.querySelector(`.blk[data-id="${d.blockId}"]${d.row!==undefined?`[data-row="${d.row}"][data-col="${d.col}"]`:''}`);if(!el)return;el.focus({preventScroll:true});const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n,pos=0,start,end;while(n=w.nextNode()){if(n.parentElement.closest('del'))continue;if(!start&&pos+n.length>=d.start)start=[n,d.start-pos];if(pos+n.length>=d.start+d.quote.length){end=[n,d.start+d.quote.length-pos];break}pos+=n.length}if(start&&end){const r=document.createRange();r.setStart(...start);r.setEnd(...end);getSelection().removeAllRanges();getSelection().addRange(r)}}
+function restoreSelection(d){const el=blockElement(d.blockId,d.row,d.col);if(!el)return;el.focus({preventScroll:true});const w=el.ownerDocument.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n,pos=0,start,end;while(n=w.nextNode()){if(n.parentElement.closest('del'))continue;if(!start&&pos+n.length>=d.start)start=[n,d.start-pos];if(pos+n.length>=d.start+d.quote.length){end=[n,d.start+d.quote.length-pos];break}pos+=n.length}if(start&&end){const r=(frameDoc()||document).createRange();r.setStart(...start);r.setEnd(...end);reviewSelection().removeAllRanges();reviewSelection().addRange(r)}}
 function applyTextStyle(patch){
  const d=curSel()||formatSelection;if(!d)return toast('先选中要设置格式的文字');formatSelection=d;
  // Serialize rapid clicks so each toggle uses the preceding saved result.
@@ -350,8 +363,8 @@ function applyTextStyle(patch){
    const el=focusedBlk();if(el)await flush(el);
    const style=typeof patch==='function'?patch(d):patch;
    await api('/api/format',{id:d.blockId,row:d.row,col:d.col,start:d.start,end:d.start+d.quote.length,style});
-   V=await api('/api/state');getSelection().removeAllRanges();editing=null;formatting=false;
-   render();restoreSelection(d);formatSelection=d;updateFormatButtons();
+   V=await api('/api/state');reviewSelection().removeAllRanges();editing=null;formatting=false;
+   render();if(isLayout())await layoutReady;restoreSelection(d);formatSelection=d;updateFormatButtons();
   }finally{formatting=false;doc.scrollTop=top;doc.scrollLeft=left}
  }).catch(e=>toast('格式保存失败：'+e.message));
  return formatWork;
@@ -401,7 +414,7 @@ async function askGo(){
     const c=await api(target?'/api/comments':'/api/chat',target?{blockId:target.blockId,row:target.row,col:target.col,quote:target.quote,start:target.start,text:t,send:true}:{text:t});
     // The POST is the acknowledgement. SSE updates the rest of the page independently.
     const i=V.comments.findIndex(x=>x.id===c.id);if(i<0)V.comments.push(c);
-    askClose();$('#askT').value='';getSelection().removeAllRanges();openThread(c.id);
+    askClose();$('#askT').value='';reviewSelection().removeAllRanges();openThread(c.id);
     toast('批注已加入队列，Codex 会按顺序处理');
   }catch(e){$('#askHint').textContent='提交失败，输入已保留：'+e.message}
   finally{askSending=false;$('#askGo').disabled=$('#askX').disabled=false}
@@ -413,7 +426,17 @@ $('#exp').onclick=async()=>{
   if(V.doc.kind==='html'){await pendingEdit;location.href='/api/export.html'}
   else location.href='/api/export.docx';
 };
-async function openFile(f){if(!f)return;if(V&&V.doc&&V.comments.length&&!confirm('打开新文档会清空当前文档的批注和修订，继续？'))return;const buf=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<buf.length;i+=32768)s+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));closePopup();formatSelection=null;lastBlock=null;replyDrafts={};lastTexts={};await api('/api/open',{name:f.name,b64:btoa(s)});toast('已打开 '+f.name)}
-$('#file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};document.addEventListener('change',e=>{if(e.target.id==='file2')openFile(e.target.files[0])});
-document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0])});
+async function openFiles(files){
+  const all=Array.from(files),f=all.find(x=>/\.html?$/i.test(x.name))||all[0];
+  if(!f)return;
+  async function encode(file){
+    const buf=new Uint8Array(await file.arrayBuffer());let s='';
+    for(let i=0;i<buf.length;i+=32768)s+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));
+    return {name:file.name,b64:btoa(s)};
+  }
+  const assets=/\.html?$/i.test(f.name)?all.filter(x=>/\.(css|png|jpe?g|gif|avif|webp|svg)$/i.test(x.name)):[];
+  if(!/\.(html?|docx|md|markdown|txt)$/i.test(f.name))return toast('请选择文档，网页可和配套的图片、样式表一起打开');
+  if(V&&V.doc&&V.comments.length&&!confirm('打开新文档会清空当前文档的批注和修订，继续？'))return;const payload=await encode(f);if(assets.length)payload.attachments=await Promise.all(assets.map(encode));closePopup();formatSelection=null;lastBlock=null;replyDrafts={};lastTexts={};await api('/api/open',payload);toast('已打开 '+f.name)}
+$('#file').onchange=e=>{openFiles(e.target.files);e.target.value=''};document.addEventListener('change',e=>{if(e.target.id==='file2')openFiles(e.target.files)});
+document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();openFiles(e.dataTransfer.files)});
 </script></body></html>

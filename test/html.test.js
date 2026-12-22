@@ -44,6 +44,7 @@ test('HTML upload, selected comment, original chat reply, edit and clean downloa
   await page.goto(url);await page.locator('#file').setInputFiles(src);
   await page.waitForFunction(()=>V.doc?.kind==='html');
   a.equal(await page.locator('#exp').innerText(),'导出 HTML');
+  await page.locator('#layoutMode').selectOption('document');
   a.equal(await page.evaluate(()=>window.unwanted),undefined);
   a.equal(await page.locator('#page h1, #page script, #page iframe').count(),0);
   a.equal(await page.locator('.blk.h1').innerText(),'研究 & 设计');
@@ -70,7 +71,8 @@ test('HTML upload, selected comment, original chat reply, edit and clean downloa
   const state=await api('/api/state');a.equal(state.comments[0].replies.length,3);a.ok(state.blocks.some(b=>b.state==='changed'));
   const preview=await browser.newPage();await preview.setContent(content);a.equal(await preview.locator('main h1').innerText(),'手动编辑的标题');
   a.equal(await preview.locator('main').evaluate(e=>getComputedStyle(e).color),'rgb(18, 52, 86)');
-  tool('doc_open',{path:src});await page.waitForFunction(()=>document.querySelector('figure img')?.naturalWidth===1);
+  tool('doc_open',{path:src});
+  await page.waitForFunction(()=>document.querySelector('#htmlFrame')?.contentDocument?.querySelector('img')?.naturalWidth===1);
   const table=(await api('/api/state')).blocks.find(x=>x.type==='table');
   tool('doc_edit_block',{block_id:table.id,text:'表头\n第一列\t第二列'});
   a.match(await (await fetch(url+'/api/export.html')).text(),/第一列/);

@@ -19,7 +19,7 @@ FILES = [
     '.codex-plugin/plugin.json', 'mcp.json', 'README.md',
     'install.cmd', 'install.ps1', 'register.cmd', 'start.cmd',
     'server/daemon.js', 'server/mcp.js', 'server/client.js',
-    'server/html.js', 'server/parse5.js', 'test/html.test.js', 'server/docx.js', 'server/diff.js', 'server/zip.js', 'server/host-bridge.js', 'server/rich.js', 'web/index.html',
+    'server/html.js', 'server/parse5.js', 'test/html.test.js', 'server/docx.js', 'server/diff.js', 'server/zip.js', 'server/host-bridge.js', 'server/rich.js', 'web/index.html', 'web/layout.js', 'test/layout.test.js',
     'skills/doc-review/SKILL.md', 'skills/doc-review/agents/openai.yaml',
     'skills/doc-review/scripts/review.js', 'test/session.test.js',
     'build_release.py', 'test/diff.test.js', 'test/source-revisions.test.js', 'test/host-bridge.test.js', 'test/rich.test.js', 'test/rich-session.test.js', 'test/make-rich-fixtures.js',

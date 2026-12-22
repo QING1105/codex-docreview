@@ -101,14 +101,14 @@ async function dispatchPending() {
 }
 
 // ---------- 文档操作 ----------
-function openDoc(name, buf, dir) {
+function openDoc(name, buf, dir, attachments) {
   if (S.queue.some(q => q.status === 'running')) throw new Error('请先完成当前批注，再切换文档');
-  const isDocx = /\.docx$/i.test(name), html = /\.html?$/i.test(name) ? importHtml(buf,dir) : null;
+  const isDocx = /\.docx$/i.test(name), html = /\.html?$/i.test(name) ? importHtml(buf,dir,attachments) : null;
   const raw=html ? html.blocks : isDocx ? importDocx(buf) : importText(buf.toString('utf8'));
   S.htmlSource=html?.source;
   if (isDocx) fs.writeFileSync(OF, buf); else fs.rmSync(OF, { force: true });
   S.seq = 0; S.blocks = raw.map(b => Object.assign({ id: nid('b') }, b)); S.baseline = S.blocks.map(b => ({ ...clone(b), text:b.originalText ?? b.text }));
-  S.comments = []; S.queue = []; S.doc = { title: name.replace(/\.[^.]+$/, ''), name, kind: html ? 'html' : isDocx ? 'docx' : 'text', sourceRevisionsLoaded:true, stylesResolved:true };
+  S.comments = []; S.queue = []; S.doc = { title: name.replace(/\.[^.]+$/, ''), name, sourceKey:html?randomUUID():undefined, kind: html ? 'html' : isDocx ? 'docx' : 'text', sourceRevisionsLoaded:true, stylesResolved:true };
   mediaByData.clear();mediaById.clear();
   agent.log = []; changed();
 }
@@ -223,9 +223,15 @@ function changeRich(id,fn){noView();const b=blk(id);if(!b||b.locked)throw Error(
 function targetCell(b,row,col){if(row===undefined)return b;if(!b.rows?.[row]?.[col])throw Error('请选择表格单元格');return b.rows[row][col]}
 function formatPatch(input){const out={};for(const [k,v]of Object.entries(input||{})){if(['bold','italic','underline','strike'].includes(k))out[k]=!!v;else if(['font','eastAsia'].includes(k)&&typeof v==='string'&&v.length<=100&&!/[<>;\x00-\x1f]/.test(v))out[k]=v;else if(k==='size'&&+v>=6&&+v<=96)out[k]=+v;else if(['color','highlight'].includes(k)&&/^#[a-f0-9]{6}$/i.test(v))out[k]=v;else if(k==='color'&&v==='auto')out[k]=v;else if(k==='highlight'&&v==='transparent')out[k]=v;else throw Error('文字格式值无效')}return out}
 function insertObject(afterId,obj){noView();const i=afterId?S.blocks.findIndex(x=>x.id===afterId):-1;if(afterId&&i<0)throw Error('插入位置已改变');const b={id:nid('b'),author:S.user,...obj};S.blocks.splice(i+1,0,b);if(S.mode==='edit')commit([b.id]);else changed();return b}
+function htmlPage(mode){
+  if(S.doc?.kind!=='html')throw Error('请先打开 HTML 文件');
+  return {html:exportHtml(S,mode)};
+}
 const routes = {
   'GET /api/ping': () => ({ ok: true, app: 'docreview', version: require('../.codex-plugin/plugin.json').version, mode: 'current-session', instance_key: process.env.DOCREVIEW_INSTANCE_KEY }),
   'GET /api/state': () => view(),
+  'GET /api/html-layout': () => htmlPage('review'),
+  'GET /api/html-interactive': () => htmlPage('interactive'),
   'POST /api/session/bind': b => bindSession(b.session_id, b.host_bridge),
   'POST /api/session/bridge': b => { requireSession(b.session_id); refreshBridge(b.host_bridge); return { ok:true }; },
   'POST /api/session/next': b => nextTask(b),
@@ -234,7 +240,7 @@ const routes = {
   // start.cmd 看到退出码 75 会自动重新拉起服务，用来更新代码
   'POST /api/restart': () => { setTimeout(() => { try { fs.writeFileSync(SF, JSON.stringify(S)); } catch { } process.exit(75); }, 200); return { ok: true }; },
   'GET /api/read': () => ({ text: readForAgent() }),
-  'POST /api/open': b => { if (b.path) openDoc(path.basename(b.path), fs.readFileSync(b.path), path.dirname(path.resolve(b.path))); else openDoc(b.name, Buffer.from(b.b64, 'base64')); return { ok: true, blocks: S.blocks.length, url: `http://127.0.0.1:${PORT}/` }; },
+  'POST /api/open': b => { if (b.path) openDoc(path.basename(b.path), fs.readFileSync(b.path), path.dirname(path.resolve(b.path))); else openDoc(b.name, Buffer.from(b.b64, 'base64'), null, b.attachments); return { ok: true, blocks: S.blocks.length, url: `http://127.0.0.1:${PORT}/` }; },
   'POST /api/comments': b => addComment(b),
   'POST /api/comment/send': b => { enqueueComment(cm(b.id)); return { ok: true }; },
   'POST /api/comment/send-all': () => { S.comments.filter(c => c.status === 'draft' || c.status === 'failed').forEach(enqueueComment); return { ok: true }; },
@@ -279,7 +285,11 @@ const server = http.createServer(async (req, res) => {
       if(!data){res.writeHead(404);return res.end('Image not found')}
       const match=data.match(/^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i);
       if(!match){res.writeHead(400);return res.end('Invalid image')}
-      res.writeHead(200,{'Content-Type':match[1],'Cache-Control':'private, max-age=31536000, immutable','X-Content-Type-Options':'nosniff'});return res.end(Buffer.from(match[2],'base64'));
+      res.writeHead(200,{'Content-Type':match[1],'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'",'Cache-Control':'private, max-age=31536000, immutable','X-Content-Type-Options':'nosniff'});return res.end(Buffer.from(match[2],'base64'));
+    }
+    if(key==='GET /layout.js'){
+      res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'});
+      return res.end(fs.readFileSync(path.join(__dirname,'..','web','layout.js')));
     }
     if (key === 'GET /') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'))); }
     if (key === 'GET /api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write(`event: state\ndata: ${JSON.stringify(view())}\n\n`); clients.add(res); req.on('close', () => clients.delete(res)); return; }

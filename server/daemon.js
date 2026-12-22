@@ -4,6 +4,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), os = r
 const { importDocx, importText, exportDocx, exportMarkdown, blockSegs, mergedOrder } = require('./docx');
 
 const rich=require('./rich');
+const {importHtml,exportHtml}=require('./html');
 const clone=x=>structuredClone(x);
 const content=b=>!!(b.text?.trim()||b.images?.length||b.rows?.length);
 const sameContent=(a,b)=>a&&b&&['text','formats','images','rows','type','checked'].every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]));
@@ -100,17 +101,24 @@ async function dispatchPending() {
 }
 
 // ---------- 文档操作 ----------
-function openDoc(name, buf) {
+function openDoc(name, buf, dir) {
   if (S.queue.some(q => q.status === 'running')) throw new Error('请先完成当前批注，再切换文档');
-  const isDocx = /\.docx$/i.test(name), raw = isDocx ? importDocx(buf) : importText(buf.toString('utf8'));
+  const isDocx = /\.docx$/i.test(name), html = /\.html?$/i.test(name) ? importHtml(buf,dir) : null;
+  const raw=html ? html.blocks : isDocx ? importDocx(buf) : importText(buf.toString('utf8'));
+  S.htmlSource=html?.source;
   if (isDocx) fs.writeFileSync(OF, buf); else fs.rmSync(OF, { force: true });
   S.seq = 0; S.blocks = raw.map(b => Object.assign({ id: nid('b') }, b)); S.baseline = S.blocks.map(b => ({ ...clone(b), text:b.originalText ?? b.text }));
-  S.comments = []; S.queue = []; S.doc = { title: name.replace(/\.[^.]+$/, ''), name, kind: isDocx ? 'docx' : 'text', sourceRevisionsLoaded:true, stylesResolved:true };
+  S.comments = []; S.queue = []; S.doc = { title: name.replace(/\.[^.]+$/, ''), name, kind: html ? 'html' : isDocx ? 'docx' : 'text', sourceRevisionsLoaded:true, stylesResolved:true };
   mediaByData.clear();mediaById.clear();
   agent.log = []; changed();
 }
 const blk = id => S.blocks.find(b => b.id === id);
-function editBlock(id, text, author) { noView(author); const clean0 = !hasRev(id); const b = blk(id); if (!b) throw new Error('没有这个段落：' + id); if (b.locked) throw new Error(id + ' 含图片/脚注/域，已锁定，不能改'); if (typeof text !== 'string' || !text.trim()) throw new Error('内容不能为空；要删除请用删除'); rich.remapFormats(b,text); b.text = text; b.author = author; if (direct(author, clean0)) commit([id]); else changed(); return b; }
+function editBlock(id, text, author) { noView(author); const clean0 = !hasRev(id); const b = blk(id); if (!b) throw new Error('没有这个段落：' + id); if (b.locked) throw new Error(id + ' 含图片/脚注/域，已锁定，不能改'); if (typeof text !== 'string' || !text.trim()) throw new Error('内容不能为空；要删除请用删除'); if (b.type==='table' && S.doc.kind==='html') {
+    const rows=text.split('\n').map(r=>r.split('\t'));
+    if(rows.length!==b.rows.length||rows.some((r,i)=>r.length!==b.rows[i].length))throw Error('请保留表格的行数和各行的列数，列之间用制表符分隔');
+    b.rows.forEach((row,r)=>row.forEach((cell,c)=>{rich.remapFormats(cell,rows[r][c]);cell.text=rows[r][c]}));
+  } else rich.remapFormats(b,text);
+  b.text = text; b.author = author; if (direct(author, clean0)) commit([id]); else changed(); return b; }
 function insertBlock(afterId, text, type, author) { noView(author); const i = afterId ? S.blocks.findIndex(b => b.id === afterId) : -1; if (afterId && i < 0) throw new Error('没有这个段落：' + afterId); const b = { id: nid('b'), text, type: type || 'p', author }; if (b.type === 'li') b.prefix = '• '; S.blocks.splice(i + 1, 0, b); if (direct(author, true) && content(b)) commit([b.id]); else changed(); return b; }
 function deleteBlock(id, author) { noView(author); const clean0 = !hasRev(id); const i = S.blocks.findIndex(b => b.id === id); if (i < 0) throw new Error('没有这个段落：' + id); if (S.blocks[i].locked) throw new Error(id + ' 已锁定，不能删'); S.blocks.splice(i, 1); const bb = S.baseline.find(x => x.id === id); if (bb) bb.delAuthor = author; if (!bb) return changed(); if (direct(author, clean0)) commit([id]); else changed(); }
 function restoreBlock(id) { const bi = S.baseline.findIndex(x => x.id === id); if (bi < 0) throw new Error('基线里没有 ' + id); if (blk(id)) { S.blocks[S.blocks.findIndex(b=>b.id===id)]=clone(S.baseline[bi]); return changed(); } let at = 0; for (let k = bi - 1; k >= 0; k--) { const j = S.blocks.findIndex(b => b.id === S.baseline[k].id); if (j >= 0) { at = j + 1; break; } } const { delAuthor, ...b } = S.baseline[bi]; S.blocks.splice(at, 0, b); changed(); }
@@ -139,7 +147,7 @@ function hasRev(id) { const b = blk(id), base = S.baseline.find(x => x.id === id
 const direct = (author, wasClean) => S.mode === 'edit' && author !== 'Codex' && wasClean;
 const noView = author => { if (S.mode === 'view' && author !== 'Codex') throw new Error('当前是查看模式，只能批注'); };
 const cm = id => { const c = S.comments.find(c => c.id === id); if (!c) throw new Error('没有这条批注：' + id); return c; };
-function addComment({ blockId, quote, start, text, send }) { if (!blockId || !text) throw new Error('缺少段落或批注内容'); const c = { id: nid('c'), blockId, quote: quote || '', start: start || 0, text, author: S.user, date: now(), status: 'draft', replies: [] }; S.comments.push(c); if (send) enqueueComment(c); else changed(); return c; }
+function addComment({ blockId, quote, start, text, send, row, col }) { if (!blockId || !text) throw new Error('缺少段落或批注内容'); const c = { id: nid('c'), blockId, row, col, quote: quote || '', start: start || 0, text, author: S.user, date: now(), status: 'draft', replies: [] }; S.comments.push(c); if (send) enqueueComment(c); else changed(); return c; }
 function enqueueComment(c) { if (S.queue.some(q => q.commentId === c.id && (q.status === 'queued' || q.status === 'running'))) return; c.status = 'queued'; c.answered = false; S.queue.push({ id: nid('q'), deliveryId:randomUUID(), kind: 'comment', commentId: c.id, status: 'queued' }); changed(); }
 function reply(id, text, author, resolve) { const c = cm(id); c.replies.push({ author: author || 'Codex', text, date: now() }); if (author === 'Codex' || !author) { c.answered = true; if (c.status !== 'resolved') c.status = 'answered'; } if (resolve) c.status = 'resolved'; changed(); return c; }
 function readForAgent() {
@@ -207,7 +215,7 @@ function finishTask(b) {
 function promptFor(q) {
   if (q.kind === 'message') return q.text + '\n\n（当前在文档批注页里。读文档用 docreview 的 doc_read，改文档只用 doc_edit_block / doc_insert_block / doc_delete_block。）';
   const c = cm(q.commentId), b = blk(c.blockId);
-  return `[文档批注 ${c.id}] 文档《${S.doc.title}》\n段落 ${c.blockId}${b ? `（${b.type}${b.locked ? '，locked 不可改' : ''}）当前内容：\n${b.text}` : c.blockId === '__document__' ? '（整篇文档；需要全文时调用 doc_read）' : '（该段已被删除）'}\n选中文字：「${c.quote}」\n批注：${c.text}\n已有回复（按时间顺序）：\n${c.replies.map(r => `${r.author}：${r.text}`).join("\n")}\n\n结合已有回复，处理用户最新的要求。请处理这条批注。需要改文就用 docreview 的 doc_edit_block / doc_insert_block / doc_delete_block，只改必要处，其余文字逐字保留；需要上下文用 doc_read。处理完必须调用 comment_reply(comment_id="${c.id}", text=一两句话说明你改了什么或你的回答)。不要改磁盘上的任何文件。`;
+  return `[文档批注 ${c.id}] 文档《${S.doc.title}》\n段落 ${c.blockId}${c.row!=null?'，表格第'+(c.row+1)+'行第'+(c.col+1)+'列':''}${b ? `（${b.type}${b.locked ? '，locked 不可改' : ''}）当前内容：\n${b.text}` : c.blockId === '__document__' ? '（整篇文档；需要全文时调用 doc_read）' : '（该段已被删除）'}\n选中文字：「${c.quote}」\n批注：${c.text}\n已有回复（按时间顺序）：\n${c.replies.map(r => `${r.author}：${r.text}`).join("\n")}\n\n结合已有回复，处理用户最新的要求。请处理这条批注。需要改文就用 docreview 的 doc_edit_block / doc_insert_block / doc_delete_block，只改必要处，其余文字逐字保留；需要上下文用 doc_read。处理完必须调用 comment_reply(comment_id="${c.id}", text=一两句话说明你改了什么或你的回答)。不要改磁盘上的任何文件。`;
 }
 // ---------- HTTP ----------
 const body = req => new Promise((res, rej) => { const ch = []; let n = 0; req.on('data', d => { n += d.length; if (n > 80e6) { rej(new Error('文件太大')); req.destroy(); } else ch.push(d); }); req.on('end', () => { try { res(ch.length ? JSON.parse(Buffer.concat(ch).toString('utf8')) : {}); } catch (e) { rej(new Error('请求不是合法 JSON')); } }); });
@@ -226,7 +234,7 @@ const routes = {
   // start.cmd 看到退出码 75 会自动重新拉起服务，用来更新代码
   'POST /api/restart': () => { setTimeout(() => { try { fs.writeFileSync(SF, JSON.stringify(S)); } catch { } process.exit(75); }, 200); return { ok: true }; },
   'GET /api/read': () => ({ text: readForAgent() }),
-  'POST /api/open': b => { if (b.path) openDoc(path.basename(b.path), fs.readFileSync(b.path)); else openDoc(b.name, Buffer.from(b.b64, 'base64')); return { ok: true, blocks: S.blocks.length, url: `http://127.0.0.1:${PORT}/` }; },
+  'POST /api/open': b => { if (b.path) openDoc(path.basename(b.path), fs.readFileSync(b.path), path.dirname(path.resolve(b.path))); else openDoc(b.name, Buffer.from(b.b64, 'base64')); return { ok: true, blocks: S.blocks.length, url: `http://127.0.0.1:${PORT}/` }; },
   'POST /api/comments': b => addComment(b),
   'POST /api/comment/send': b => { enqueueComment(cm(b.id)); return { ok: true }; },
   'POST /api/comment/send-all': () => { S.comments.filter(c => c.status === 'draft' || c.status === 'failed').forEach(enqueueComment); return { ok: true }; },
@@ -253,7 +261,13 @@ const routes = {
   'POST /api/mode': b => { if (!['edit', 'suggest', 'view'].includes(b.mode)) throw new Error('未知模式'); S.mode = b.mode; changed(); return { ok: true }; },
   'POST /api/chat': b => addComment({ blockId: '__document__', text: b.text, send: true }),
   'POST /api/queue': b => { if (b.action === 'pause') S.paused = true; if (b.action === 'resume') { S.paused = false; } if (b.action === 'clear') { S.queue.filter(q => q.status === 'queued').forEach(q => { const c = S.comments.find(c => c.id === q.commentId); if (c) c.status = 'draft'; }); S.queue = S.queue.filter(q => q.status !== 'queued'); } if (b.action === 'interrupt') { S.paused = true; } changed(); return { ok: true }; },
-  'POST /api/export': b => { const out = b.path || path.join(DATA, (S.doc.title || 'document') + '-修订.docx'); fs.writeFileSync(out, exportDocx(S, orig())); return { ok: true, path: out }; },
+  'POST /api/export': b => {
+    if(S.doc?.kind==='html'){
+      const out=b.path||path.join(DATA,path.basename(S.doc.title||'document')+'-修改稿.html');
+      if(!/\.html?$/i.test(out))throw Error('HTML 文档请导出为 .html 或 .htm');
+      fs.writeFileSync(out,exportHtml(S),'utf8');return {ok:true,path:out};
+    }
+    const out = b.path || path.join(DATA, (S.doc.title || 'document') + '-修订.docx'); fs.writeFileSync(out, exportDocx(S, orig())); return { ok: true, path: out }; },
 };
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), key = req.method + ' ' + u.pathname;
@@ -269,7 +283,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (key === 'GET /') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'))); }
     if (key === 'GET /api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write(`event: state\ndata: ${JSON.stringify(view())}\n\n`); clients.add(res); req.on('close', () => clients.delete(res)); return; }
+    if(key==='GET /api/export.html'){
+      if(S.doc?.kind!=='html')throw Error('请先打开 HTML 文件');
+      const content=exportHtml(S),name=encodeURIComponent(S.doc.title+'-修改稿.html');
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Disposition':"attachment; filename*=UTF-8''"+name,'Content-Security-Policy':"sandbox; default-src 'none'",'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'});
+      return res.end(content);
+    }
     if (key === 'GET /api/export.docx' || key === 'GET /api/export.md' || key === 'GET /api/export-clean.docx') {
+      if(S.doc?.kind==='html')throw Error('请使用导出 HTML');
       if (!S.doc) throw new Error('还没打开文档'); const md = key.endsWith('.md'), cl = key.includes('clean'), name = encodeURIComponent(S.doc.title + (md ? '.md' : cl ? '-清洁稿.docx' : '-修订.docx'));
       res.writeHead(200, { 'Content-Type': md ? 'text/markdown; charset=utf-8' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Content-Disposition': `attachment; filename*=UTF-8''${name}` });
       return res.end(md ? exportMarkdown(S.blocks) : exportDocx(S, orig(), cl ? { clean: true } : undefined));

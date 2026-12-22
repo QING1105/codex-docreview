@@ -86,7 +86,7 @@ mark:focus-visible{outline:2px solid var(--acc)}
 <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
 <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></symbol></svg>
 
-<header><label class="btn ghost" title="打开 .docx / .md / .txt"><svg><use href="#i-file"/></svg>打开<input id="file" type="file" accept=".docx,.md,.markdown,.txt" hidden></label>
+<header><label class="btn ghost" title="打开 .docx / .html / .htm / .md / .txt"><svg><use href="#i-file"/></svg>打开<input id="file" type="file" accept=".docx,.html,.htm,.md,.markdown,.txt" hidden></label>
 <h1 id="title">Doc Review</h1><span class="sp"></span>
 <button id="commentBtn" class="ghost" title="查看全部批注"><svg><use href="#i-cm"/></svg>批注 <span id="commentCount"></span></button>
 <button id="rev" class="ghost on" aria-pressed="true" title="显示修订痕迹，逐条接受或拒绝"><svg><use href="#i-rev"/></svg>显示修订</button>
@@ -98,7 +98,7 @@ mark:focus-visible{outline:2px solid var(--acc)}
   <div class="mnote">Codex 的改动始终记为修订，等你接受或拒绝。</div></div></div>
 <button class="pri" id="exp">导出 Word</button></header>
 
-<main><div id="docwrap"><div id="doc"><div id="page"><div id="empty">打开一份 .docx / .md / .txt，或把文件拖进来。<br>选中文字就能批注；批注会排队交给 Codex。<br><label class="btn">选择文件<input id="file2" type="file" accept=".docx,.md,.markdown,.txt" hidden></label></div></div></div>
+<main><div id="docwrap"><div id="doc"><div id="page"><div id="empty">打开一份 .docx / .html / .htm / .md / .txt，或把文件拖进来。<br>选中文字就能批注；批注会排队交给 Codex。<br><label class="btn">选择文件<input id="file2" type="file" accept=".docx,.html,.htm,.md,.markdown,.txt" hidden></label></div></div></div>
  <div id="askBox"><div class="q" id="askQ" style="display:none"></div><textarea id="askT" rows="2" placeholder="让 Codex 做什么…  Ctrl+Enter 发送，Esc 取消"></textarea><div class="crow"><span class="hint" id="askHint"></span><span class="sp"></span><button class="sm" id="askX">取消</button><button class="pri sm" id="askGo">发给 Codex</button></div></div>
  <div id="formatbar" role="toolbar" aria-label="文字格式工具">
  <select id="selectionFont" aria-label="选中文字字体"><option value="">字体</option><option>Arial</option><option>Times New Roman</option><option>Calibri</option><option>华文中宋</option><option>宋体</option><option>微软雅黑</option></select>
@@ -149,11 +149,11 @@ const canEdit=b=>!['image','table'].includes(b.type)&&V.mode!=='view'&&!b.locked
 // ---------- 渲染 ----------
 function cssStyle(s={}){const a=[];if(s.bold!==undefined)a.push('font-weight:'+(s.bold?700:400));if(s.italic!==undefined)a.push('font-style:'+(s.italic?'italic':'normal'));if(s.underline||s.strike)a.push('text-decoration:'+[s.underline?'underline':'',s.strike?'line-through':''].join(' '));if(s.font||s.eastAsia)a.push('font-family:'+JSON.stringify(s.font||'Arial')+','+JSON.stringify(s.eastAsia||s.font||'SimSun'));if(s.size)a.push('font-size:'+Number(s.size)+'pt');if(s.color)a.push('color:'+(s.color==='auto'?'var(--ink)':s.color));if(s.highlight)a.push('background-color:'+s.highlight);return a.join(';')}
 function layoutStyle(b){const l=b.layout||{};return [l.align?'text-align:'+({both:'justify'}[l.align]||l.align):'',l.indent?'text-indent:'+l.indent+'pt':'',l.before?'margin-top:'+l.before+'pt':'',l.after?'margin-bottom:'+l.after+'pt':'',l.left?'padding-left:'+l.left+'pt':'',l.right?'padding-right:'+l.right+'pt':'',l.line?'line-height:'+l.line:''].join(';')}
-function objectHtml(b){const disabled=V.mode==='view'||b.state==='deleted';if(b.type==='table')return `<div class="table-tools"><span>表格</span><button class="sm" data-delete-object="${b.id}" ${disabled?'disabled':''}>删除表格</button></div><table class="doc-table" style="${b.layout?.width?'width:min(100%,'+b.layout.width+'pt)':''}"><tbody>${b.rows.map((row,r)=>'<tr>'+row.map((c,col)=>`<td colspan="${c.colSpan||1}"><div class="blk cell-editor" data-id="${b.id}" data-row="${r}" data-col="${col}" contenteditable="${!disabled}" spellcheck="false">${inline({...c,id:b.id})}</div></td>`).join('')+'</tr>').join('')}</tbody></table>`;
-return (b.images||[]).map((img,i)=>`<figure><img src="${E(img.data)}" alt="${E(img.alt||'图片')}" style="width:${img.width}px;max-width:100%;height:auto"><figcaption><button class="sm" data-remove-image="${i}" data-block="${b.id}" ${disabled?'disabled':''}>删除图片</button></figcaption></figure>`).join('')}
+function objectHtml(b){const disabled=V.mode==='view'||b.state==='deleted';if(b.type==='table')return `<div class="table-tools"><span>表格</span><button class="sm" data-delete-object="${b.id}" ${disabled?'disabled':''}>删除表格</button></div><table class="doc-table" style="${b.layout?.width?'width:min(100%,'+b.layout.width+'pt)':''}"><tbody>${b.rows.map((row,r)=>'<tr>'+row.map((c,col)=>`<td colspan="${c.colSpan||1}" rowspan="${c.rowSpan||1}" style="${c.heading?'font-weight:bold':''}"><div class="blk cell-editor" data-id="${b.id}" data-row="${r}" data-col="${col}" contenteditable="${!disabled}" spellcheck="false">${inline({...c,id:b.id,row:r,col})}</div></td>`).join('')+'</tr>').join('')}</tbody></table>`;
+return (b.images||[]).map((img,i)=>`<figure>${img.unavailable?'<span>外部图片 · '+E(img.alt)+'</span>':'<img src="'+E(img.data)+'" alt="'+E(img.alt||'图片')+'" style="width:'+img.width+'px;max-width:100%;height:auto">'}<figcaption><button class="sm" data-remove-image="${i}" data-block="${b.id}" ${disabled?'disabled':''}>删除图片</button></figcaption></figure>`).join('')}
 function inline(b){
   const ranges=[];
-  for(const c of V.comments.filter(c=>c.blockId===b.id&&c.quote)){
+  for(const c of V.comments.filter(c=>c.blockId===b.id&&c.quote&&(c.row==null||(c.row===b.row&&c.col===b.col)))){
     let i=b.text.indexOf(c.quote,Math.max(0,c.start-20));if(i<0)i=b.text.indexOf(c.quote);
     if(i>=0)ranges.push([i,i+c.quote.length,c]);
   }
@@ -239,6 +239,10 @@ function renderPopup(){
   positionPopup();
 }
 function renderControls(){
+  const html=V.doc?.kind==='html';
+  $('#exp').textContent=html?'导出 HTML':'导出 Word';
+  $('#exp').title=html?'只导出修改后的网页，批注和修订记录留在这里':'导出带修订的 Word';
+  document.querySelectorAll('#moreMenu [data-a^="exp-"]').forEach(el=>el.style.display=html?'none':'');
   if(V.doc?.fonts)$('#page').style.fontFamily=JSON.stringify(V.doc.fonts.latin)+','+JSON.stringify(V.doc.fonts.eastAsia)+',serif';else $('#page').style.removeProperty('font-family');
   const count=V.comments.filter(c=>c.status!=='resolved').length;$('#commentCount').textContent=count?`(${count})`:'';
   const [mt,mi]=MODES[V.mode||'suggest'];$('#modeTxt').textContent=mt;$('#modeIc').setAttribute('href',mi);$('#modeBtn').className=V.mode;
@@ -269,7 +273,8 @@ function caretTo(el,off){el.focus();const w=document.createTreeWalker(el,NodeFil
 async function flush(el){if(!el||!editing||editing.id!==el.dataset.id||editing.row!==el.dataset.row||editing.col!==el.dataset.col)return;const session=editing,t=textOf(el);if(t===session.start)return;
   try{if(el.dataset.row!==undefined){session.start=t;await api('/api/table/cell',{id:el.dataset.id,row:+el.dataset.row,col:+el.dataset.col,text:t})}else if(!t.trim()){if(V.blocks.some(b=>b.id===el.dataset.id&&b.state!=='deleted'))await api('/api/block/delete',{id:el.dataset.id})}else if(t!==session.start){session.start=t;await api('/api/block/edit',{id:el.dataset.id,text:t})}}catch{if(editing===session)editing=null;render()}}
 $('#page').addEventListener('focusin',e=>{const el=blkOf(e.target);if(!el||el.contentEditable!=='true')return;editing={id:el.dataset.id,row:el.dataset.row,col:el.dataset.col,start:textOf(el)};lastBlock=el.dataset.id});
-$('#page').addEventListener('focusout',async e=>{const el=blkOf(e.target);if(!el||!editing)return;const session=editing;await flush(el);if(editing===session)editing=null;if(dirtyRender&&!editing)render()});
+let pendingEdit=Promise.resolve();
+$('#page').addEventListener('focusout',async e=>{const el=blkOf(e.target);if(!el||!editing)return;const session=editing;pendingEdit=flush(el);await pendingEdit;if(editing===session)editing=null;if(dirtyRender&&!editing)render()});
 $('#page').addEventListener('keydown',async e=>{const el=blkOf(e.target);if(!el||el.contentEditable!=='true')return;
   if((e.ctrlKey||e.metaKey)&&['b','i','u'].includes(e.key.toLowerCase())){e.preventDefault();document.querySelector('[data-format="'+({b:'bold',i:'italic',u:'underline'}[e.key.toLowerCase()])+'"]').click();return}
   if(e.key==='Escape'){el.blur();return}
@@ -303,7 +308,7 @@ function composer(s){draft=s;active=null;popupMode='compose';popupBlock=s.blockI
 let commentSending=false;
 async function submit(send){const t=$('#ct').value.trim();if(!t||!draft||commentSending)return;const d=draft;
   commentSending=true;$('#csend').disabled=$('#csave').disabled=true;
-  try{const c=await api('/api/comments',{blockId:d.blockId,quote:d.quote,start:d.start,text:t,send});
+  try{const c=await api('/api/comments',{blockId:d.blockId,row:d.row,col:d.col,quote:d.quote,start:d.start,text:t,send});
     if(!V.comments.some(x=>x.id===c.id))V.comments.push(c);
     draft=null;getSelection().removeAllRanges();openThread(c.id);toast(send?'批注已加入队列':'批注已保存');
   }catch(e){toast('提交失败，输入已保留：'+e.message)}
@@ -393,7 +398,7 @@ async function askGo(){
   const t=$('#askT').value.trim();if(!t||askSending)return;const target=askSel;
   askSending=true;$('#askGo').disabled=$('#askX').disabled=true;$('#askHint').textContent='正在保存并加入队列…';
   try{
-    const c=await api(target?'/api/comments':'/api/chat',target?{blockId:target.blockId,quote:target.quote,start:target.start,text:t,send:true}:{text:t});
+    const c=await api(target?'/api/comments':'/api/chat',target?{blockId:target.blockId,row:target.row,col:target.col,quote:target.quote,start:target.start,text:t,send:true}:{text:t});
     // The POST is the acknowledgement. SSE updates the rest of the page independently.
     const i=V.comments.findIndex(x=>x.id===c.id);if(i<0)V.comments.push(c);
     askClose();$('#askT').value='';getSelection().removeAllRanges();openThread(c.id);
@@ -403,7 +408,11 @@ async function askGo(){
 }
 $('#askGo').onclick=askGo;$('#askX').onclick=askClose;$('#askT').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();askGo()}if(e.key==='Escape'&&!askSending)askClose()};
 $('#rev').onclick=async()=>{const el=focusedBlk();if(el){await flush(el);el.blur()}showRev=!showRev;$('#rev').classList.toggle('on',showRev);$('#rev').setAttribute('aria-pressed',String(showRev));render()};
-$('#exp').onclick=()=>{if(!V||!V.doc)return toast('先打开文档');location.href='/api/export.docx'};
+$('#exp').onclick=async()=>{
+  if(!V?.doc)return toast('先打开文档');
+  if(V.doc.kind==='html'){await pendingEdit;location.href='/api/export.html'}
+  else location.href='/api/export.docx';
+};
 async function openFile(f){if(!f)return;if(V&&V.doc&&V.comments.length&&!confirm('打开新文档会清空当前文档的批注和修订，继续？'))return;const buf=new Uint8Array(await f.arrayBuffer());let s='';for(let i=0;i<buf.length;i+=32768)s+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));closePopup();formatSelection=null;lastBlock=null;replyDrafts={};lastTexts={};await api('/api/open',{name:f.name,b64:btoa(s)});toast('已打开 '+f.name)}
 $('#file').onchange=e=>{openFile(e.target.files[0]);e.target.value=''};document.addEventListener('change',e=>{if(e.target.id==='file2')openFile(e.target.files[0])});
 document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();openFile(e.dataTransfer.files[0])});

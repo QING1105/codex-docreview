@@ -26,7 +26,10 @@ test('image-heavy review streams compact updates and unlocks the next reply',{sk
   await api('/api/comment/reply',{id:c.id,text:'First answer',author:'Codex'});await api('/api/session/finish',{session_id:'large-chat',task_id:first.task_id});
   await page.waitForFunction(()=>V.queue[0].status==='done'&&!document.querySelector('#replySend').disabled,null,{timeout:5000});
   a.equal(await page.evaluate(()=>originalImage===document.querySelector('figure img')&&originalParagraph===document.querySelector('.blk[data-id="b1"]')),true,'Status updates must preserve document nodes');
-  await page.locator('#replyText').fill('Follow-up question');await page.locator('#replySend').click();
+  await page.locator('#replyText').fill('Follow-up question');
+  const savedReply=page.waitForResponse(r=>r.url().endsWith('/api/comment/followup')&&r.request().method()==='POST',{timeout:5000});
+  await page.locator('#replySend').click();
+  a.equal((await savedReply).status(),200,'Follow-up must be saved before the chat claims it');
   const second=await api('/api/session/next',{session_id:'large-chat'});a.match(second.prompt,/Follow-up question/);
   await api('/api/comment/reply',{id:c.id,text:'Follow-up answer',author:'Codex'});await api('/api/session/finish',{session_id:'large-chat',task_id:second.task_id});
   await page.waitForFunction(()=>V.comments[0].replies.at(-1)?.text==='Follow-up answer'&&!document.querySelector('#replySend').disabled,null,{timeout:5000});

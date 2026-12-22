@@ -1,12 +1,12 @@
 {
   "name": "docreview",
-  "version": "0.8.8",
-  "description": "在本地网页里对文档高亮、批注，批注排队交给 Codex 处理，并导出带修订和批注的 Word。",
+  "version": "0.9.0",
+  "description": "在本地编辑和批注 Word、HTML 等文档，在原聊天处理修改，导出修订版 Word 或干净的 HTML。",
   "skills": "./skills/",
   "mcpServers": "./mcp.json",
   "interface": {
     "displayName": "Doc Review",
-    "shortDescription": "文档批注队列 + 修订版 Word 导出",
+    "shortDescription": "Word 和 HTML 编辑与批注",
     "developerName": "local",
     "category": "Productivity",
     "defaultPrompt": "打开文档批注页"

@@ -17,7 +17,7 @@ RULES = {
 }
 FORBIDDEN = {'.docx', '.pdf', '.png', '.jpg', '.jpeg', '.zip', '.db', '.sqlite', '.log', '.pem', '.key'}
 
-APPROVED_ASSETS = {'assets/doc-review-logo.png': 'ab4a6ba172da74e9b21c6e96e3edbe0448f8fa6321b42d210caa6e4db127d454'}
+APPROVED_ASSETS = {'server/parse5.js': 'bcb9248d19897b5f6aa9f2e4895a071ad7229a01b8659127e1a310a3da15fb09', 'assets/doc-review-logo.png': 'ab4a6ba172da74e9b21c6e96e3edbe0448f8fa6321b42d210caa6e4db127d454'}
 
 def scan_content(name, data):
     asset_name = name.removeprefix('codex-docreview/')

@@ -77,6 +77,7 @@ mark:focus-visible{outline:2px solid var(--acc)}
 #doc[hidden],#layoutMode[hidden],body.interactive :is(#formatbar,#tb,#rev,#modeBtn){display:none!important}
 #layoutMode{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:8px;padding:6px;cursor:pointer}
 header h1{min-width:0}
+#reconnect[hidden]{display:none!important}
 </style></head><body>
 <svg style="display:none"><symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></symbol>
 <symbol id="i-sug" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 16h2.5L16 10.5 13.5 8 8 13.5V16z"/></symbol>
@@ -136,7 +137,7 @@ header h1{min-width:0}
   <div id="composer" hidden><div class="q" id="cq"></div><textarea id="ct" rows="3" aria-label="批注内容" placeholder="描述你想修改的地方…"></textarea><div class="crow"><span class="hint">Ctrl+Enter 发送</span><span class="sp"></span><button class="sm" id="csave">只保存</button><button class="pri sm" id="csend">发给 Codex</button></div></div>
   <div id="cards"></div>
  </div>
- <div id="commentReply" hidden><textarea id="replyText" rows="2" aria-label="继续回复批注" placeholder="继续回复或描述修改要求…"></textarea><div class="crow"><span class="hint" id="replyHint">回复会交给当前 Codex 聊天处理</span><span class="sp"></span><button class="pri sm" id="replySend">发送回复</button></div></div>
+ <div id="commentReply" hidden><textarea id="replyText" rows="2" aria-label="继续回复批注" placeholder="继续回复或描述修改要求…"></textarea><div class="crow"><span class="hint" id="replyHint">回复会交给当前 Codex 聊天处理</span><span class="sp"></span><button class="sm" id="reconnect" hidden>重新通知</button><button class="pri sm" id="replySend">发送回复</button></div></div>
 </section>
 <dialog id="tableDialog"><form method="dialog"><h3>插入表格</h3><p><label>行数 <input id="tableRows" type="number" min="1" max="30" value="2"></label></p><p><label>列数 <input id="tableCols" type="number" min="1" max="12" value="2"></label></p><div class="crow"><button value="cancel">取消</button><button type="button" class="pri" id="insertTable">插入</button></div></form></dialog>
 <dialog id="fontDialog"><form method="dialog"><h3>全文字体</h3><p><label>英文字体 <input id="latinFont" list="latinFonts" required></label><datalist id="latinFonts"><option>Arial</option><option>Times New Roman</option><option>Calibri</option></datalist></p><p><label>中文字体 <input id="eastFont" list="eastFonts" required></label><datalist id="eastFonts"><option>华文中宋</option><option>宋体</option><option>微软雅黑</option></datalist></p><div class="crow"><button value="cancel">取消</button><button type="button" class="pri" id="saveFonts">应用</button></div></form></dialog>
@@ -243,8 +244,9 @@ function renderPopup(){
     ${c.status==='resolved'?'<button class="sm" data-a="reopen">重开</button>':!['running','queued'].includes(c.status)?'<button class="sm" data-a="resolve">解决</button>':''}
     ${c.status!=='running'?'<button class="sm" data-a="del">删除</button>':''}</div></div>`).join('')||'<div class="hint">选中文档里的文字，即可添加批注。</div>';
   const c=V.comments.find(c=>c.id===active),busy=c&&['running','queued'].includes(c.status);
-  const pending=V.queue.find(q=>q.commentId===active&&q.status==='queued');
-  $('#replySend').disabled=!!busy;$('#replyHint').textContent=c?.status==='queued'?(pending?.deliveryError?(pending.deliveryBlocked?'发送受阻：':'发送重试中：')+pending.deliveryError:pending?.delivered?'已送入当前聊天，等待 Codex 领取':'正在发送到当前聊天…'):busy?'正在处理这条批注；回复内容可先写在这里':'回复会交给当前 Codex 聊天处理';
+  const pending=V.queue.find(q=>q.commentId===active&&['queued','running'].includes(q.status));
+  $('#reconnect').hidden=!pending?.needsAttention;
+  $('#replySend').disabled=!!busy;$('#replyHint').textContent=pending?.needsAttention?'原聊天空闲，批注仍已保存。可再次通知原聊天。':pending?.deliveryError?(pending.deliveryBlocked?'发送受阻：':'正在自动重连：')+pending.deliveryError:c?.status==='queued'?(pending?.delivered?'已送入当前聊天，等待 Codex 领取':'正在发送到当前聊天…'):busy?'正在处理这条批注；回复内容可先写在这里':'回复会交给当前 Codex 聊天处理';
   positionPopup();
 }
 function renderControls(){
@@ -271,6 +273,7 @@ async function sendReply(){
   $('#replySend').disabled=true;
   try{await api('/api/comment/followup',{id,text});replyDrafts[id]='';if(active===id)$('#replyText').value='';toast('回复已发送，Codex 会自动处理')}finally{renderPopup()}
 }
+$('#reconnect').onclick=()=>api('/api/comment/reconnect',{id:active});
 $('#replySend').onclick=sendReply;$('#replyText').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(!$('#replySend').disabled)sendReply()}};
 
 // ---------- 直接编辑 ----------

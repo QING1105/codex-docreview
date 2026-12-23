@@ -1,6 +1,6 @@
 include runtime-files.json doctor.cmd doctor.ps1
 include .codex-plugin/plugin.json
-include server/*.js
+include server/*.js server/desktop-pipes.ps1
 include web/index.html web/layout.js
 include skills/doc-review/SKILL.md
 include skills/doc-review/agents/openai.yaml

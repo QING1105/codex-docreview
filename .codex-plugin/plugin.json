@@ -1,6 +1,6 @@
 {
   "name": "docreview",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "在本地编辑和批注 Word、HTML 等文档，在原聊天处理修改，导出修订版 Word 或干净的 HTML。",
   "skills": "./skills/",
   "mcpServers": "./mcp.json",

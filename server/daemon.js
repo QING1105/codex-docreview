@@ -18,7 +18,7 @@ const SF = path.join(DATA, 'state.json'), OF = path.join(DATA, 'original.docx');
 let S = { mode: 'suggest', doc: null, blocks: [], baseline: [], comments: [], queue: [], seq: 0, paused: false, user: process.env.DOCREVIEW_USER || os.userInfo().username || 'Reviewer' };
 try { S = Object.assign(S, JSON.parse(fs.readFileSync(SF, 'utf8'))); } catch { }
 for (const q of S.queue) if (['running','queued'].includes(q.status)) {
-  q.status = 'queued'; q.delivered = false; delete q.deliveryError; delete q.deliveryBlocked;
+  q.status = 'queued'; q.delivered = false; delete q.deliveryError; delete q.deliveryBlocked; delete q.needsAttention; delete q.reminded; delete q.idleSince;
   q.deliveryId ||= randomUUID();
   q.deliveryGeneration = (q.deliveryGeneration || 0) + 1;
 }
@@ -67,39 +67,109 @@ function imageView(img){
 function view() {
   const order = S.doc ? mergedOrder(S) : [];
   return {
-    doc: S.doc, mode: S.mode, user: S.user, paused: S.paused, comments: S.comments, queue: S.queue.slice(-50), agent,
+    doc: S.doc, mode: S.mode, user: S.user, paused: S.paused, comments: S.comments, queue: S.queue.filter((q,i)=>i>=S.queue.length-50||activeTask(q)), agent,
     blocks: order.map(({ b, state }) => { const base = S.baseline.find(x => x.id === b.id); const ch = state === 'deleted' || !sameContent(base,b); return { id: b.id, formats:b.formats,images:b.images?.map(imageView),rows:b.rows,layout:b.layout, text: b.text, type: b.type, prefix: b.prefix, checked: !!b.checked, locked: b.locked, state: state === 'deleted' ? 'deleted' : !base ? 'new' : ch ? 'changed' : 'same', segs: ch ? blockSegs(S, b, state) : null, author: b.author }; }),
   };
 }
 function emit(ev, data) { const s = `event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(s); }
-function changed() { scheduleDispatch(); emit('state', view()); clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(SF, JSON.stringify(S), () => { }), 200); }
+function changed() { scheduleDispatch(); publish(); }
+function publish() { emit('state', view()); clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(SF, JSON.stringify(S), () => { }), 200); }
 function log(role, text) { agent.log.push({ role, text, ts: Date.now() }); if (agent.log.length > 200) agent.log.shift(); }
 
 // 网页提交直接投递给绑定的 Codex 聊天。
-let dispatchContext = { pipe: process.env.CODEX_APP_TOOLS_PIPE_PATH, hostId: process.env.CODEX_APP_TOOLS_CALLER_HOST_ID };
-let dispatchTimer = null, dispatchBusy = false, dispatchBlocked = false;
-function scheduleDispatch(delay = 250) {
-  if (process.env.DOCREVIEW_AUTODISPATCH === '0' || dispatchTimer || dispatchBlocked) return;
-  dispatchTimer = setTimeout(() => { dispatchTimer = null; dispatchPending(); }, delay);
+// A desktop restart can invalidate a pipe without restarting the review page.
+// A notification receipt is not a queue claim: verify idle chats before a bounded reminder.
+const bridgeTools=require('./host-bridge');
+let dispatchContext = {pipe:process.env.CODEX_APP_TOOLS_PIPE_PATH,hostId:process.env.CODEX_APP_TOOLS_CALLER_HOST_ID};
+let dispatchTimer=null, dispatchBusy=false, dispatchBlocked=false;
+const watchMs=30000;
+const activeTask=q=>q.status==='queued'||q.status==='running';
+function scheduleDispatch(delay=250){
+  if(process.env.DOCREVIEW_AUTODISPATCH==='0'||dispatchBlocked)return;
+  if(dispatchTimer){
+    if(delay>250)return;
+    clearTimeout(dispatchTimer);
+  }
+  dispatchTimer=setTimeout(()=>{dispatchTimer=null;dispatchPending()},delay);
 }
-async function dispatchPending() {
-  if (dispatchBusy || S.paused || !S.sessionId) return;
-  const pending = S.queue.filter(q => q.status === 'queued' && !q.delivered);
-  if (!pending.length) return;
-  dispatchBusy = true;
-  const sessionId=S.sessionId;
-  const texts = pending.map(q=>q.kind==='comment'?`批注 ${q.commentId}：${cm(q.commentId).text}`:q.text).join('\n');
-  try {
-    await notifyThread({ ...dispatchContext, threadId:sessionId, callId:'docreview-'+sessionId+'-'+pending.map(q=>q.deliveryId+'g'+(q.deliveryGeneration||0)).join('-'),
-      prompt:`【Doc Review 网页提交】${texts}\n请在这条聊天使用 $doc-review 立即领取并处理批注队列，逐条写回 comment_reply 并完成任务。回复显示在网页批注弹窗中。` });
-    if(S.sessionId===sessionId)for(const q of pending){q.delivered=true;delete q.deliveryError;delete q.deliveryBlocked;}
+async function dispatchPending(){
+  if(dispatchBusy||S.paused||!S.sessionId)return;
+  const sessionId=S.sessionId,desktop=bridgeTools.isDesktopChat(sessionId);
+  const active=S.queue.filter(activeTask);
+  if(!active.length)return;
+  const pending=active.filter(q=>q.status==='queued'&&!q.delivered);
+  const original=dispatchContext;
+  const current=q=>S.sessionId===sessionId&&!S.paused&&S.queue.includes(q)&&activeTask(q);
+  const watched=active.find(q=>q.status==='running')||active[0];
+  if(!pending.length&&!desktop)return;
+  dispatchBusy=true;
+  let retry=false,touched=false;
+  try{
+    let target=original,status;
+    if(!pending.length){
+      if(Date.now()-(watched.lastActivity||0)<watchMs)return;
+      try{
+        if(!target.pipe)throw Error('Desktop offline');
+        status=await bridgeTools.chatStatus(target,sessionId);
+      }catch(e){
+        if(bridgeTools.permissionDenied(e))throw e;
+        ({bridge:target,status}=await bridgeTools.discover(sessionId,original.hostId));
+      }
+      if(!current(watched))return;
+      if(original===dispatchContext)dispatchContext=target;
+      if(target.pipe!==original.pipe&&watched.reminded){
+        delete watched.reminded;delete watched.needsAttention;
+        watched.deliveryGeneration=(watched.deliveryGeneration||0)+1;touched=true;
+      }
+      if(watched.deliveryError){delete watched.deliveryError;delete watched.deliveryBlocked;agent.err=null;touched=true}
+      if(status!=='idle'){
+        if(watched.needsAttention){delete watched.needsAttention;touched=true}
+        delete watched.idleSince;
+        return;
+      }
+      // Two idle observations avoid racing the host's turn creation and the final tool call.
+      if(!watched.idleSince){watched.idleSince=Date.now();return}
+      if(Date.now()-watched.idleSince<watchMs)return;
+      if(watched.reminded){
+        if(!watched.needsAttention){watched.needsAttention=true;touched=true}
+        return;
+      }
+      pending.push(watched);
+    }else if(desktop){
+      target=await bridgeTools.connect(original,sessionId);
+      if(original===dispatchContext)dispatchContext=target;
+    }
+    const reminder=!!pending[0].delivered||pending[0].status==='running';
+    const batch=pending.filter(q=>current(q)&&(reminder||q.status==='queued'&&!q.delivered));
+    if(!batch.length)return;
+    const texts=batch.map(q=>q.kind==='comment'?`批注 ${q.commentId}：${cm(q.commentId).text}`:q.text).join('\n');
+    const token=batch.map(q=>q.deliveryId+'g'+(q.deliveryGeneration||0)+(reminder?'-resume':'')).join('-');
+    await notifyThread({...target,threadId:sessionId,callId:'docreview-'+sessionId+'-'+token,
+      prompt:`【Doc Review 网页提交】${texts}\n请在这条聊天使用 $doc-review 领取批注队列，核对已有回复和修改，逐条写回 comment_reply 和 doc_review_finish。已完成的任务请跳过，队列为空时无需重复处理。`});
+    for(const q of batch)if(current(q)){
+      q.delivered=true;q.lastActivity=Date.now();
+      if(reminder)q.reminded=true;
+      delete q.idleSince;delete q.needsAttention;delete q.deliveryError;delete q.deliveryBlocked;
+      touched=true;
+    }
     agent.err=null;
-  } catch(e) { dispatchBlocked=['EPERM','EACCES'].includes(e.code);for(const q of pending){q.deliveryError=e.message;q.deliveryBlocked=dispatchBlocked;}agent.err=(dispatchBlocked?'自动投递权限受阻：':'自动投递正在重试：')+e.message; }
-  finally { dispatchBusy=false;emit('state',view());clearTimeout(saveT);saveT=setTimeout(()=>fs.writeFile(SF,JSON.stringify(S),()=>{}),200);
-    if(S.queue.some(q=>q.status==='queued'&&!q.delivered))scheduleDispatch(5000);
+  }catch(e){
+    if(S.sessionId!==sessionId||!active.some(current))return;
+    if(pending.length&&pending.every(q=>q.status==='running'&&!q.delivered))return;
+    retry=true;dispatchBlocked=bridgeTools.permissionDenied(e)&&original===dispatchContext;
+    for(const q of (pending.length?pending:[watched]))if(current(q)){
+      q.deliveryError=e.message;q.deliveryBlocked=dispatchBlocked;touched=true;
+    }
+    agent.err=(dispatchBlocked?'自动投递权限受阻：':'自动投递正在重连：')+e.message;
+  }finally{
+    dispatchBusy=false;
+    if(touched)publish();
+    if(!S.paused&&S.sessionId&&S.queue.some(activeTask)){
+      if(S.queue.some(q=>q.status==='queued'&&!q.delivered))scheduleDispatch(retry?5000:250);
+      else if(desktop)scheduleDispatch(retry?5000:watchMs);
+    }
   }
 }
-
 // ---------- 文档操作 ----------
 function openDoc(name, buf, dir, attachments) {
   if (S.queue.some(q => q.status === 'running')) throw new Error('请先完成当前批注，再切换文档');
@@ -165,8 +235,9 @@ function requireSession(id) {
 function refreshBridge(bridge) {
   if (!bridge?.pipe) return;
   const renewed = dispatchContext.pipe !== bridge.pipe || dispatchContext.hostId !== bridge.host_id;
-  dispatchContext = { pipe:bridge.pipe, hostId:bridge.host_id };
-  if (renewed) dispatchBlocked=false;
+  if(!renewed&&!dispatchBlocked)return;
+  dispatchContext = { pipe:bridge.pipe, hostId:bridge.host_id||undefined };
+  dispatchBlocked=false;
   if (renewed && dispatchTimer) { clearTimeout(dispatchTimer); dispatchTimer = null; }
   scheduleDispatch();
 }
@@ -175,8 +246,16 @@ async function bindSession(id, bridge) {
   if (typeof id !== 'string' || !id.trim()) throw new Error('需要当前 Codex 聊天 ID');
   if (S.sessionId && S.sessionId !== id) throw new Error('文档已绑定另一条聊天；请在原聊天中释放审阅后再启动。');
   // Probe from the daemon itself: an accessible caller may be reusing a sandbox-owned daemon.
-  if(bridge?.pipe&&process.env.DOCREVIEW_AUTODISPATCH!=='0')await require('./host-bridge').checkConnection(bridge.pipe);
-  refreshBridge(bridge);
+  if(process.env.DOCREVIEW_AUTODISPATCH!=='0'&&(bridge?.pipe||bridgeTools.isDesktopChat(id))){
+    const target=bridge?.pipe?{pipe:bridge.pipe,hostId:bridge.host_id||undefined}:dispatchContext;
+    try{
+      const connected=await bridgeTools.connect(target,id);
+      refreshBridge({pipe:connected.pipe,host_id:connected.hostId});
+    }catch(e){
+      if(bridgeTools.permissionDenied(e)||!bridgeTools.isDesktopChat(id))throw e;
+      agent.err='等待桌面连接：'+e.message;
+    }
+  }
   S.sessionId = id; agent.threadId = id; changed();
   return { session_id: id, url: `http://127.0.0.1:${PORT}/`, mode: 'current-session' };
 }
@@ -190,7 +269,9 @@ async function nextTask(b) {
     const q = running || S.queue.find(q => q.status === 'queued');
     if (q) {
       if (q.kind === 'comment' && !S.comments.some(c => c.id === q.commentId)) { q.status = 'failed'; changed(); continue; }
-      q.status = 'running';
+      q.status = 'running'; q.lastActivity=Date.now();
+      delete q.deliveryError;delete q.deliveryBlocked;delete q.needsAttention;delete q.idleSince;
+      agent.err=null;
       if (q.kind === 'comment') cm(q.commentId).status = 'running';
       agent.status = 'running'; changed();
       return { task_id: q.id, resumed: !!running, prompt: promptFor(q) };
@@ -242,6 +323,12 @@ const routes = {
   'GET /api/read': () => ({ text: readForAgent() }),
   'POST /api/open': b => { if (b.path) openDoc(path.basename(b.path), fs.readFileSync(b.path), path.dirname(path.resolve(b.path))); else openDoc(b.name, Buffer.from(b.b64, 'base64'), null, b.attachments); return { ok: true, blocks: S.blocks.length, url: `http://127.0.0.1:${PORT}/` }; },
   'POST /api/comments': b => addComment(b),
+  'POST /api/comment/reconnect': b => {
+    const q=S.queue.find(q=>q.commentId===b.id&&activeTask(q)&&q.needsAttention);
+    if(!q)throw Error('当前批注已在处理或已完成');
+    q.deliveryGeneration=(q.deliveryGeneration||0)+1;
+    delete q.needsAttention;delete q.reminded;changed();return {ok:true};
+  },
   'POST /api/comment/send': b => { enqueueComment(cm(b.id)); return { ok: true }; },
   'POST /api/comment/send-all': () => { S.comments.filter(c => c.status === 'draft' || c.status === 'failed').forEach(enqueueComment); return { ok: true }; },
   'POST /api/comment/followup': b => { const c = cm(b.id); if (typeof b.text !== 'string' || !b.text.trim()) throw new Error('请填写回复内容'); if (S.queue.some(q => q.commentId === c.id && ['queued', 'running'].includes(q.status))) throw new Error('这条批注正在处理中，请等待回复'); reply(c.id, b.text.trim(), S.user, false); enqueueComment(c); return { ok: true }; },

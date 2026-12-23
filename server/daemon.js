@@ -122,12 +122,12 @@ async function dispatchPending(){
         watched.deliveryGeneration=(watched.deliveryGeneration||0)+1;touched=true;
       }
       if(watched.deliveryError){delete watched.deliveryError;delete watched.deliveryBlocked;agent.err=null;touched=true}
-      if(status!=='idle'){
+      if(status!=='idle'&&status!=='notLoaded'){
         if(watched.needsAttention){delete watched.needsAttention;touched=true}
         delete watched.idleSince;
         return;
       }
-      // Two idle observations avoid racing the host's turn creation and the final tool call.
+      // Two idle or unloaded observations avoid racing the host's turn creation and the final tool call.
       if(!watched.idleSince){watched.idleSince=Date.now();return}
       if(Date.now()-watched.idleSince<watchMs)return;
       if(watched.reminded){

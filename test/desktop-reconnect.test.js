@@ -24,7 +24,7 @@ test('desktop rotation recovers two offline chats, validates ownership and bound
    const m=JSON.parse(bytes.subarray(4)),p=m.params;let result;
    if(m.method==='tools/list')result={tools:['send_message_to_thread','read_thread'].map(name=>({name,namespace:'codex_app'}))};
    else if(p.tool==='read_thread'){
-    const id=wrong?'different-chat':p.arguments.threadId;
+    assert.equal(p.arguments.includeTurns,false);const id=wrong?'different-chat':p.arguments.threadId;
     reads.push({id,pipe});
     result={success:true,contentItems:[{type:'inputText',text:JSON.stringify({thread:{id,status:{type:status.get(id)||'active'}}})}]};
    }else{
@@ -59,6 +59,12 @@ test('desktop rotation recovers two offline chats, validates ownership and bound
   assert.equal(events[2].threadId,ids[1]);assert.equal(events[2].pipe,last.pipe);
   await until(async()=>!!(await b('state')).queue[0].needsAttention);
   assert.equal(events.length,3);assert.equal((await b('state')).queue.length,1);
+  // A desktop restart may leave the previously claimed conversation unloaded.
+  status.set(ids[0],'notLoaded');await until(()=>events.length>=4);
+  assert.equal(events[3].threadId,ids[0]);assert.equal(events[3].pipe,last.pipe);
+  const resumed=await a('session/next',{session_id:ids[0]});
+  assert.equal(resumed.task_id,task.task_id);assert.equal(resumed.resumed,true);
+  status.set(ids[0],'active');
   const next=await b('session/next',{session_id:ids[1]});assert.match(next.prompt,/B only/);
   for(const [api,c,q,id] of [[a,ca,task,ids[0]],[b,cb,next,ids[1]]]){
    await api('comment/reply',{id:c.id,text:'done',author:'Codex'});
@@ -66,7 +72,7 @@ test('desktop rotation recovers two offline chats, validates ownership and bound
   }
   const replacement=await host();publish([replacement.pipe]);await last.stop();
   await a('comment/followup',{id:ca.id,text:'a follow-up'});
-  await until(()=>events.length>=4);assert.equal(events[3].pipe,replacement.pipe);
+  await until(()=>events.length>=5);assert.equal(events[4].pipe,replacement.pipe);
   const qa=await a('session/next',{session_id:ids[0]});assert.match(qa.prompt,/a follow-up/);
   assert.equal((await b('state')).queue[0].status,'done');
  }finally{

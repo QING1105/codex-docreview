@@ -60,7 +60,7 @@ async function chatStatus({pipe,hostId},threadId,catalog){
   const result=await request(pipe,'tools/call',{
     namespace:tool.namespace,tool:tool.name,callerSource:'codex',threadId,
     ...(hostId?{hostId}:{}),turnId:'docreview-status',callId:'docreview-read-'+randomUUID(),
-    arguments:{threadId,...(hostId?{hostId}:{})}
+    arguments:{threadId,includeTurns:false,...(hostId?{hostId}:{})}
   });
   if(!result.success)throw Error('桌面尚未恢复原聊天');
   const {thread}=JSON.parse(result.contentItems.find(c=>c.type==='inputText').text);

@@ -16,7 +16,8 @@ fs.mkdirSync(DATA, { recursive: true });
 const SF = path.join(DATA, 'state.json'), OF = path.join(DATA, 'original.docx');
 
 let S = { mode: 'suggest', doc: null, blocks: [], baseline: [], comments: [], queue: [], seq: 0, paused: false, user: process.env.DOCREVIEW_USER || os.userInfo().username || 'Reviewer' };
-try { S = Object.assign(S, JSON.parse(fs.readFileSync(SF, 'utf8'))); } catch { }
+try { S = Object.assign(S, JSON.parse(fs.readFileSync(SF, 'utf8'))); }
+catch (e) { if (e.code!=='ENOENT') throw e; }
 for (const q of S.queue) if (['running','queued'].includes(q.status)) {
   q.status = 'queued'; q.delivered = false; delete q.deliveryError; delete q.deliveryBlocked; delete q.needsAttention; delete q.reminded; delete q.idleSince;
   q.deliveryId ||= randomUUID();
@@ -73,7 +74,16 @@ function view() {
 }
 function emit(ev, data) { const s = `event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(s); }
 function changed() { scheduleDispatch(); publish(); }
-function publish() { emit('state', view()); clearTimeout(saveT); saveT = setTimeout(() => fs.writeFile(SF, JSON.stringify(S), () => { }), 200); }
+// Keep the previous complete snapshot until its replacement is ready.
+function saveState(){
+ const temp=SF+'.'+process.pid+'.tmp';
+ fs.writeFileSync(temp,JSON.stringify(S));
+ fs.renameSync(temp,SF);
+}
+function publish() {
+ emit('state',view());clearTimeout(saveT);
+ saveT=setTimeout(()=>{try{saveState()}catch(e){console.error('Doc Review save:',e.message)}},200);
+}
 function log(role, text) { agent.log.push({ role, text, ts: Date.now() }); if (agent.log.length > 200) agent.log.shift(); }
 
 // 网页提交直接投递给绑定的 Codex 聊天。
@@ -256,7 +266,7 @@ async function bindSession(id, bridge) {
       agent.err='等待桌面连接：'+e.message;
     }
   }
-  S.sessionId = id; agent.threadId = id; changed();
+  S.sessionId = id; agent.threadId = id; saveEndpoint(); changed();
   return { session_id: id, url: `http://127.0.0.1:${PORT}/`, mode: 'current-session' };
 }
 async function nextTask(b) {
@@ -317,9 +327,9 @@ const routes = {
   'POST /api/session/bridge': b => { requireSession(b.session_id); refreshBridge(b.host_bridge); return { ok:true }; },
   'POST /api/session/next': b => nextTask(b),
   'POST /api/session/finish': b => finishTask(b),
-  'POST /api/session/release': b => { requireSession(b.session_id); if (S.queue.some(q => q.status === 'running')) throw new Error('请先完成当前批注'); S.sessionId = null; agent.threadId = null; changed(); return { ok: true }; },
+  'POST /api/session/release': b => { requireSession(b.session_id); if (S.queue.some(q => q.status === 'running')) throw new Error('请先完成当前批注'); S.sessionId = null; agent.threadId = null; saveEndpoint(); changed(); return { ok: true }; },
   // start.cmd 看到退出码 75 会自动重新拉起服务，用来更新代码
-  'POST /api/restart': () => { setTimeout(() => { try { fs.writeFileSync(SF, JSON.stringify(S)); } catch { } process.exit(75); }, 200); return { ok: true }; },
+  'POST /api/restart': () => { setTimeout(() => process.exit(75), 200); return { ok: true }; },
   'GET /api/read': () => ({ text: readForAgent() }),
   'POST /api/open': b => { if (b.path) openDoc(path.basename(b.path), fs.readFileSync(b.path), path.dirname(path.resolve(b.path))); else openDoc(b.name, Buffer.from(b.b64, 'base64'), null, b.attachments); return { ok: true, blocks: S.blocks.length, url: `http://127.0.0.1:${PORT}/` }; },
   'POST /api/comments': b => addComment(b),
@@ -398,7 +408,24 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(out));
   } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: e.message })); }
 });
-server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被占用（可能已经在运行）` : e.message); process.exit(1); });
-server.listen(PORT, '127.0.0.1', () => { PORT=server.address().port;if(process.env.DOCREVIEW_INSTANCE_KEY)fs.writeFileSync(path.join(DATA,'endpoint.json'),JSON.stringify({port:PORT,pid:process.pid}));console.log(`Doc Review: http://127.0.0.1:${PORT}/`);scheduleDispatch(); });
-process.on('exit', () => { try { fs.writeFileSync(SF, JSON.stringify(S)); } catch { } });
+function saveEndpoint(){
+ if(!process.env.DOCREVIEW_INSTANCE_KEY)return;
+ const file=path.join(DATA,'endpoint.json');
+ const next=file+'.'+process.pid+'.tmp';
+ fs.writeFileSync(next,JSON.stringify({port:PORT,pid:process.pid,restore:!!S.sessionId}));
+ fs.renameSync(next,file);
+}
+server.on('error', e => {
+ // An unrelated process may have taken the previous port during reboot.
+ if(process.env.DOCREVIEW_INSTANCE_KEY&&PORT&&['EADDRINUSE','EACCES'].includes(e.code)){
+  PORT=0;server.listen(0,'127.0.0.1');return;
+ }
+ console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被占用（可能已经在运行）` : e.message); process.exit(1);
+});
+server.once('listening',()=>{
+ PORT=server.address().port;saveEndpoint();
+ console.log(`Doc Review: http://127.0.0.1:${PORT}/`);scheduleDispatch();
+});
+server.listen(PORT,'127.0.0.1');
+process.on('exit', () => { try { saveState(); } catch (e) { console.error('Doc Review save:',e.message); } });
 process.on('SIGINT', () => process.exit(0)); process.on('SIGTERM', () => process.exit(0));

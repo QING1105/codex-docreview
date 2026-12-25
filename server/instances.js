@@ -5,12 +5,46 @@ const root=()=>path.resolve(process.env.DOCREVIEW_DATA||path.join(os.homedir(),'
 const key=id=>createHash('sha256').update(root()+'\0'+id).digest('hex');
 const directory=id=>path.join(root(),'sessions',key(id));
 function read(port,route){return new Promise(resolve=>{const req=http.get({host:'127.0.0.1',port,path:route},res=>{let data='';res.on('data',d=>data+=d);res.on('end',()=>{try{resolve(JSON.parse(data))}catch{resolve(null)}})});req.on('error',()=>resolve(null));req.setTimeout(800,()=>{req.destroy();resolve(null)})})}
-async function endpoint(id){try{const e=JSON.parse(fs.readFileSync(path.join(directory(id),'endpoint.json'),'utf8'));const ping=await read(e.port,'/api/ping');return ping?.instance_key===key(id)?e.port:null}catch{return null}}
-async function ensure(id){
+function savedEndpoint(dir){
+ try{
+  const e=JSON.parse(fs.readFileSync(path.join(dir,'endpoint.json'),'utf8'));
+  if(Number.isInteger(e.port)&&e.port>=1024&&e.port<=65535)return e;
+ }catch{}
+}
+async function endpoint(id){
+ const e=savedEndpoint(directory(id));if(!e)return null;
+ const ping=await read(e.port,'/api/ping');
+ return ping?.app==='docreview'&&ping.instance_key===key(id)?e.port:null;
+}
+// One MCP host can serve several chats. Never infer ownership from its current thread.
+async function restore(){
+ if(process.env.DOCREVIEW_LEGACY==='1'||process.env.DOCREVIEW_RESTORE==='0')return;
+ const sessions=path.join(root(),'sessions');
+ let folders;
+ try{folders=await fs.promises.readdir(sessions,{withFileTypes:true})}
+ catch(e){if(e.code==='ENOENT')return;throw e}
+ async function worker(){
+  while(folders.length){
+   const folder=folders.pop();
+   if(!folder.isDirectory()||!/^[0-9a-f]{64}$/.test(folder.name))continue;
+   const dir=path.join(sessions,folder.name),e=savedEndpoint(dir);
+   if(e?.restore!==true)continue;
+   try{
+    const ping=await read(e.port,'/api/ping');
+    if(ping?.app==='docreview'&&ping.instance_key===folder.name)continue;
+    const {sessionId:id}=JSON.parse(await fs.promises.readFile(path.join(dir,'state.json'),'utf8'));
+    if(typeof id!=='string'||!id||key(id)!==folder.name)continue;
+    await ensure(id,true);
+   }catch(err){console.error('Doc Review restore:',e.port,err.code||err.message)}
+  }
+ }
+ await Promise.all([worker(),worker(),worker(),worker()]);
+}
+async function ensure(id,restoring=false){
  if(process.env.DOCREVIEW_LEGACY==='1')return Number(process.env.DOCREVIEW_PORT||4517);
  const existing=await endpoint(id);if(existing)return existing;
  // Keep an already-open legacy document in its original chat and browser.
- const legacyPort=Number(process.env.DOCREVIEW_PORT||4517),ping=await read(legacyPort,'/api/ping');
+ const legacyPort=Number(process.env.DOCREVIEW_PORT||4517),ping=restoring?null:await read(legacyPort,'/api/ping');
  if(ping?.app==='docreview'&&!ping.instance_key){const state=await read(legacyPort,'/api/state');if(state?.agent?.threadId===id)return legacyPort}
  // Verify the spawning identity before creating a detached process or touching document state.
  const env={...process.env},bridge=require('./host-bridge');
@@ -24,7 +58,7 @@ async function ensure(id){
    delete env.CODEX_APP_TOOLS_PIPE_PATH;
   }
  }
- spawn(process.execPath,[__filename,id],{env,detached:true,stdio:'ignore',windowsHide:true}).unref();
+ spawn(process.execPath,[__filename,id,...(restoring?['restore']:[])],{env,detached:true,stdio:'ignore',windowsHide:true}).unref();
  for(let i=0;i<60;i++){await new Promise(r=>setTimeout(r,100));const port=await endpoint(id);if(port)return port}
  throw Error('当前聊天的审阅实例启动失败，请检查文档目录的写入权限。');
 }
@@ -35,11 +69,16 @@ if(require.main===module){
  lock.on('error',()=>process.exit(0));
  lock.listen(pipe,()=>{
   fs.mkdirSync(dir,{recursive:true});
+  const saved=savedEndpoint(dir);
+  if(process.argv[3]==='restore'){
+   const file=path.join(dir,'state.json');
+   if(saved?.restore!==true||!fs.existsSync(file)||JSON.parse(fs.readFileSync(file,'utf8')).sessionId!==id)return lock.close();
+  }
   // Recover a stopped legacy instance only into the chat that owned it.
   if(!fs.existsSync(path.join(dir,'state.json'))){try{const state=fs.readFileSync(path.join(base,'state.json'));if(JSON.parse(state).sessionId===id){fs.writeFileSync(path.join(dir,'state.json'),state);if(fs.existsSync(path.join(base,'original.docx')))fs.copyFileSync(path.join(base,'original.docx'),path.join(dir,'original.docx'))}}catch{}}
-  process.env.DOCREVIEW_DATA=dir;process.env.DOCREVIEW_PORT='0';
+  process.env.DOCREVIEW_DATA=dir;process.env.DOCREVIEW_PORT=String(saved?.port||0);
   process.env.DOCREVIEW_INSTANCE_KEY=instanceKey;process.env.DOCREVIEW_INSTANCE_SESSION=id;
   require('./daemon');
  });
 }
-module.exports={ensure,directory};
+module.exports={ensure,directory,restore};

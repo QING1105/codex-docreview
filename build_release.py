@@ -7,7 +7,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 FILES = [
     "test/large-review.test.js", "test/colors.test.js", "test/busy-submit.test.js", "test/export-policy.test.js", "test/permissions.test.js", "test/format-position.test.js", "test/dispatch.test.js",
-    "server/instances.js", "test/concurrent.test.js",
+    "server/instances.js", "test/concurrent.test.js", "test/cold-start.test.js",
     "assets/doc-review-logo.png",
     ".codex/INSTALL.md", "skills/doc-review/scripts/bootstrap.ps1",
     "skills/doc-review/scripts/run.ps1",

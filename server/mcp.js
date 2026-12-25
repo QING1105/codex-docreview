@@ -46,10 +46,15 @@ for (const t of TOOLS) {
   t.inputSchema.required = [...(t.inputSchema.required || []), 'session_id'];
 }
 const out = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
+let restoring=false;
 readline.createInterface({ input: process.stdin }).on('line', async line => {
   let m; try { m = JSON.parse(line); } catch { return; }
   if (m.id === undefined) return;
   try {
+    if (m.method === 'initialize' && !restoring && m.params?.clientInfo?.name!=='docreview-doctor') {
+      restoring=true;
+      setImmediate(()=>require('./instances').restore().catch(e=>console.error('Doc Review restore:',e.message)));
+    }
     if (m.method === 'initialize') return out({ id: m.id, result: { protocolVersion: (m.params && m.params.protocolVersion) || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'docreview', version: require('../.codex-plugin/plugin.json').version } } });
     if (m.method === 'ping') return out({ id: m.id, result: {} });
     if (m.method === 'tools/list') return out({ id: m.id, result: { tools: TOOLS.map(({ run, ...t }) => t) } });

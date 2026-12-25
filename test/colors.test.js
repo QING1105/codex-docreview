@@ -20,7 +20,7 @@ test('color swatches apply directly and reuse chosen colors across Word modes', 
    for(const n of nodes){const end=pos+n.length;if(!started&&at<end){r.setStart(n,at-pos);started=true}if(started&&at+word.length<=end){r.setEnd(n,at+word.length-pos);break}pos=end}
    getSelection().removeAllRanges();getSelection().addRange(r);
   },word)};
-  const change=async action=>{const response=page.waitForResponse(r=>r.url().endsWith('/api/format')&&r.request().method()==='POST');await action();assert.equal((await response).status(),200);await page.waitForFunction(()=>getSelection().toString().length>0)};
+  const change=async action=>{const response=page.waitForResponse(r=>r.url().endsWith('/api/format')&&r.request().method()==='POST');await action();assert.equal((await response).status(),200);await page.evaluate(()=>formatWork);await page.waitForFunction(()=>getSelection().toString().length>0)};
   const expectColor=async(word,key,value)=>{const state=await api('/api/state');const b=state.blocks.find(b=>b.text.includes(word)),at=b.text.indexOf(word);assert.ok(b.formats.filter(f=>f.start<at+word.length&&f.end>at).every(f=>f.style[key]?.toLowerCase()===value))};
   for(const doc of ['plain','revised'])for(const mode of ['edit','suggest'])for(const revisions of [true,false]){
    await api('/api/open',{name:doc+'.docx',b64:fs.readFileSync(path.join(fixtures.dir,doc+'.docx')).toString('base64')});await api('/api/mode',{mode});

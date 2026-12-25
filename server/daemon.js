@@ -372,7 +372,7 @@ const routes = {
     }
     const out = b.path || path.join(DATA, (S.doc.title || 'document') + '-修订.docx'); fs.writeFileSync(out, exportDocx(S, orig())); return { ok: true, path: out }; },
 };
-const server = http.createServer(async (req, res) => {
+async function serveReview(req, res) {
   const u = new URL(req.url, 'http://x'), key = req.method + ' ' + u.pathname;
   const host = (req.headers.host || '').split(':')[0], og = req.headers.origin;
   if (!['127.0.0.1', 'localhost'].includes(host) || (og && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(og))) { res.writeHead(403); return res.end('forbidden'); }
@@ -388,7 +388,16 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'});
       return res.end(fs.readFileSync(path.join(__dirname,'..','web','layout.js')));
     }
-    if (key === 'GET /') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'))); }
+    if (key === 'GET /') {
+      let html=fs.readFileSync(path.join(__dirname,'..','web','index.html'),'utf8');
+      // The desktop browser can delay the event stream while restoring tabs.
+      if(u.searchParams.get('view')==='review'){
+        const initial=JSON.stringify(view()).replace(/</g,'\\u003c');
+        html=html.replace('</body>',()=>'<script type="application/json" id="review-initial">'+initial+'</script><script>if(!V){V=JSON.parse(document.getElementById("review-initial").textContent);render()}</script></body>');
+      }
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+      return res.end(html);
+    }
     if (key === 'GET /api/events') { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' }); res.write(`event: state\ndata: ${JSON.stringify(view())}\n\n`); clients.add(res); req.on('close', () => clients.delete(res)); return; }
     if(key==='GET /api/export.html'){
       if(S.doc?.kind!=='html')throw Error('请先打开 HTML 文件');
@@ -407,18 +416,39 @@ const server = http.createServer(async (req, res) => {
     const out = await h(req.method === 'POST' ? await body(req) : {});
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(out));
   } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: e.message })); }
-});
+}
+const server=http.createServer(serveReview);
+// All saved URLs use the same owner, in-memory document, event stream and queue.
+const savedAliases=JSON.parse(process.env.DOCREVIEW_INSTANCE_ALIASES||'[]');
+const aliases=new Set((Array.isArray(savedAliases)?savedAliases:[]).filter(p=>Number.isInteger(p)&&p>=1024&&p<=65535).slice(0,16));
+const listeners=new Map();
+function listenAlias(port){
+ if(!S.sessionId||listeners.has(port)||port===PORT)return;
+ const extra=http.createServer(serveReview);
+ listeners.set(port,extra);
+ extra.on('error',err=>{
+  listeners.delete(port);
+  if(['EADDRINUSE','EACCES'].includes(err.code)){
+   // Leave the existing listener alone. Reclaim our URL when it becomes free.
+   setTimeout(()=>listenAlias(port),5000).unref();
+  }else console.error('Doc Review alias:',port,err.code);
+ });
+ extra.listen(port,'127.0.0.1');
+}
 function saveEndpoint(){
  if(!process.env.DOCREVIEW_INSTANCE_KEY)return;
+ aliases.delete(PORT);
+ if(S.sessionId){for(const port of aliases)listenAlias(port)}
+ else{for(const listener of listeners.values())listener.close();listeners.clear()}
  const file=path.join(DATA,'endpoint.json');
  const next=file+'.'+process.pid+'.tmp';
- fs.writeFileSync(next,JSON.stringify({port:PORT,pid:process.pid,restore:!!S.sessionId}));
+ fs.writeFileSync(next,JSON.stringify({port:PORT,pid:process.pid,restore:!!S.sessionId,aliases:[...aliases]}));
  fs.renameSync(next,file);
 }
 server.on('error', e => {
  // An unrelated process may have taken the previous port during reboot.
  if(process.env.DOCREVIEW_INSTANCE_KEY&&PORT&&['EADDRINUSE','EACCES'].includes(e.code)){
-  PORT=0;server.listen(0,'127.0.0.1');return;
+  aliases.add(PORT);PORT=0;server.listen(0,'127.0.0.1');return;
  }
  console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 已被占用（可能已经在运行）` : e.message); process.exit(1);
 });
